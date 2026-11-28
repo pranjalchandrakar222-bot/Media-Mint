@@ -1,0 +1,283 @@
+{
+  "entities": {
+    "Article": {
+      "title": "News Article",
+      "description": "A Hindi/bilingual news story managed in MediaMintNews CMS.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "maxLength": 180 },
+        "title": { "type": "string", "minLength": 5, "maxLength": 240 },
+        "subheadline": { "type": "string", "maxLength": 360 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "content": { "type": "array", "description": "Ordered article blocks or paragraphs (max 60)" },
+        "category": { "type": "string", "maxLength": 64 },
+        "subcategory": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 80 },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 1200 },
+        "imageCaption": { "type": "string", "maxLength": 280 },
+        "imageCredit": { "type": "string", "maxLength": 120 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "videoDuration": { "type": "string", "maxLength": 20 },
+        "tags": { "type": "array", "description": "Up to 12 topic tags" },
+        "references": { "type": "array", "description": "Up to 10 source references" },
+        "status": { "type": "string", "enum": ["published", "draft", "pending", "scheduled"] },
+        "isFeatured": { "type": "boolean" },
+        "isBreaking": { "type": "boolean" },
+        "isTrending": { "type": "boolean" },
+        "isPinned": { "type": "boolean" },
+        "isEditorPick": { "type": "boolean" },
+        "isVideo": { "type": "boolean" },
+        "factCheckVerdict": { "type": "string", "maxLength": 60 },
+        "views": { "type": "number" },
+        "readMinutes": { "type": "number" },
+        "seoTitle": { "type": "string", "maxLength": 180 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "focusKeyword": { "type": "string", "maxLength": 100 },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "scheduledFor": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "summary", "category", "location", "authorName", "status", "publishedAt"]
+    },
+    "BreakingAlert": {
+      "title": "Breaking Alert",
+      "description": "Live breaking news ticker and push alert item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "headline": { "type": "string", "minLength": 5, "maxLength": 220 },
+        "summary": { "type": "string", "maxLength": 360 },
+        "category": { "type": "string", "maxLength": 64 },
+        "location": { "type": "string", "maxLength": 80 },
+        "articleId": { "type": "string", "maxLength": 128 },
+        "priority": { "type": "number" },
+        "active": { "type": "boolean" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "headline", "category", "location", "active", "timestamp"]
+    },
+    "Category": {
+      "title": "News Category",
+      "description": "Portal navigation category and its subcategories.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "maxLength": 64 },
+        "nameHi": { "type": "string", "maxLength": 80 },
+        "nameEn": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 280 },
+        "subcategories": { "type": "array" },
+        "order": { "type": "number" },
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["id", "slug", "nameHi", "nameEn", "order", "enabled"]
+    },
+    "Reporter": {
+      "title": "Reporter Profile",
+      "description": "Public editorial desk author/reporter profile.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "designation": { "type": "string", "maxLength": 100 },
+        "location": { "type": "string", "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "verified": { "type": "boolean" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "name", "designation", "location", "verified", "active"]
+    },
+    "Comment": {
+      "title": "Reader Comment",
+      "description": "Public reader comment on a news article.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "articleId": { "type": "string", "maxLength": 128 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "articleId", "authorUid", "authorName", "body", "status", "createdAt"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Direct or AdSense placement managed in CMS.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slot": { "type": "string", "enum": ["header", "homepage", "sidebar", "in-article", "footer"] },
+        "advertiser": { "type": "string", "maxLength": 120 },
+        "headline": { "type": "string", "maxLength": 160 },
+        "subtext": { "type": "string", "maxLength": 240 },
+        "targetUrl": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 1200 },
+        "active": { "type": "boolean" },
+        "impressions": { "type": "number" },
+        "clicks": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["id", "slot", "advertiser", "headline", "active"]
+    },
+    "MediaItem": {
+      "title": "Media Library Item",
+      "description": "Reusable editorial image or media metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "url": { "type": "string", "maxLength": 500000 },
+        "type": { "type": "string", "enum": ["image", "video", "document"] },
+        "altText": { "type": "string", "maxLength": 200 },
+        "caption": { "type": "string", "maxLength": 280 },
+        "credit": { "type": "string", "maxLength": 120 },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "url", "type", "uploadedAt"]
+    },
+    "SiteSettings": {
+      "title": "Site & Homepage Settings",
+      "description": "Public website branding, ticker config, and homepage section ordering.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "defaultLocation": { "type": "string", "maxLength": 80 },
+        "breakingEnabled": { "type": "boolean" },
+        "tickerSpeed": { "type": "string", "enum": ["slow", "normal", "fast"] },
+        "tickerColor": { "type": "string", "maxLength": 20 },
+        "maintenanceMode": { "type": "boolean" },
+        "sectionOrder": { "type": "array" },
+        "hiddenSections": { "type": "array" },
+        "contactEmail": { "type": "string", "maxLength": 120 },
+        "contactPhone": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["siteName", "tagline", "breakingEnabled", "sectionOrder"]
+    },
+    "CitizenSubmission": {
+      "title": "Citizen News or Error Report",
+      "description": "Citizen journalism submission or article correction report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["citizen_news", "correction"] },
+        "submitterUid": { "type": "string", "maxLength": 128 },
+        "submitterName": { "type": "string", "maxLength": 100 },
+        "location": { "type": "string", "maxLength": 80 },
+        "headline": { "type": "string", "maxLength": 220 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "articleId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "published", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "submitterUid", "submitterName", "headline", "details", "status", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "Reader User Profile",
+      "description": "Private reader account with bookmarks, reading history, and followed categories.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "photoUrl": { "type": "string", "maxLength": 600 },
+        "bookmarks": { "type": "array" },
+        "followedCategories": { "type": "array" },
+        "readingHistory": { "type": "array" },
+        "newsletterSubscribed": { "type": "boolean" },
+        "isBlocked": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "Admin Staff Role",
+      "description": "Role-based access control document for MediaMintNews newsroom team.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 100 },
+        "role": {
+          "type": "string",
+          "enum": ["Super Admin", "Admin", "Editor-in-Chief", "Editor", "Reporter", "Sub Editor", "SEO Manager", "Ad Manager", "Moderator"]
+        },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "active"]
+    },
+    "ActivityLog": {
+      "title": "Admin Activity Log",
+      "description": "Audit trail of admin CMS operations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 200 },
+        "target": { "type": "string", "maxLength": 200 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "action", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Published and draft MediaMintNews articles"
+    },
+    "/breakingAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/BreakingAlert" },
+      "description": "Live breaking news ticker and push notifications"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Dynamic categories and Chhattisgarh district subcategories"
+    },
+    "/reporters/{reporterId}": {
+      "schema": { "$ref": "#/entities/Reporter" },
+      "description": "Editorial journalists and correspondents"
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Moderated reader comments on articles"
+    },
+    "/advertisements/{adId}": {
+      "schema": { "$ref": "#/entities/Advertisement" },
+      "description": "Managed ad placements and campaign tracking"
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "CMS media library assets"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Global site configuration and homepage layout builder"
+    },
+    "/citizenSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/CitizenSubmission" },
+      "description": "Citizen journalism tips and error reports"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private reader profiles, bookmarks, and newsletter preferences"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "RBAC team roles for MediaMintNews Admin Panel"
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "CMS admin audit trail"
+    }
+  }
+}
