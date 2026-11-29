@@ -334,6 +334,7 @@ export async function generateOptimizedImageVariants(
     ],
     targetBytes: TARGET_FEATURED_BYTES,
     maxBytes: MAX_INLINE_IMAGE_BYTES,
+    preferJpeg: true,
     originalSizeBytes: file.size,
   });
   onProgress?.(70);
