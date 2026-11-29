@@ -25,6 +25,7 @@ import type {
   ArticleComment,
   Category,
   LanguageMode,
+  Reporter,
 } from '../types/cms';
 import {
   formatArticleDateTime,
@@ -43,6 +44,7 @@ interface ArticleDetailPageProps {
   article: Article;
   allArticles: Article[];
   categories: Category[];
+  reporters?: Reporter[];
   comments: ArticleComment[];
   ads: Advertisement[];
   language: LanguageMode;
@@ -50,6 +52,7 @@ interface ArticleDetailPageProps {
   isBookmarked: boolean;
   onBack: () => void;
   onOpenArticle: (article: Article) => void;
+  onOpenAuthor?: (reporterId: string) => void;
   onSelectCategory: (slug: string, sub?: string) => void;
   onToggleBookmark: (articleId: string) => void;
   onPostComment: (articleId: string, body: string) => Promise<void>;
@@ -62,6 +65,7 @@ export function ArticleDetailPage({
   article,
   allArticles,
   categories,
+  reporters = [],
   comments,
   ads,
   language,
@@ -69,6 +73,7 @@ export function ArticleDetailPage({
   isBookmarked,
   onBack,
   onOpenArticle,
+  onOpenAuthor,
   onSelectCategory,
   onToggleBookmark,
   onPostComment,
@@ -91,6 +96,7 @@ export function ArticleDetailPage({
   const [speaking, setSpeaking] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [postingComment, setPostingComment] = useState(false);
+  const [commentNotice, setCommentNotice] = useState<string | null>(null);
 
   const handleSetFontScale = (scale: 'sm' | 'md' | 'lg') => {
     setFontScale(scale);
@@ -141,8 +147,18 @@ export function ArticleDetailPage({
     .sort((a, b) => b.views - a.views)
     .slice(0, 5);
 
+  const matchedReporter = reporters.find(
+    (r) =>
+      r.active &&
+      ((article.authorId && r.id === article.authorId) ||
+        r.name.trim() === article.authorName.trim())
+  );
+
   const articleComments = comments.filter(
-    (c) => c.articleId === article.id && c.status === 'approved'
+    (c) =>
+      c.articleId === article.id &&
+      (c.status === 'approved' ||
+        (currentUser && c.authorUid === currentUser.uid && c.status === 'pending'))
   );
   const headerAd = ads.find((ad) => ad.active && ad.slot === 'header');
   const sidebarAd = ads.find((ad) => ad.active && ad.slot === 'sidebar');
@@ -188,9 +204,15 @@ export function ArticleDetailPage({
     e.preventDefault();
     if (!commentText.trim()) return;
     setPostingComment(true);
+    setCommentNotice(null);
     try {
       await onPostComment(article.id, commentText.trim());
       setCommentText('');
+      setCommentNotice(
+        'आपकी टिप्पणी प्राप्त हुई है। संपादकीय समीक्षा (Moderation) के बाद यह सभी पाठकों के लिए प्रकाशित की जाएगी।'
+      );
+    } catch {
+      setCommentNotice('टिप्पणी भेजने में समस्या आई। कृपया पुनः प्रयास करें।');
     } finally {
       setPostingComment(false);
     }
@@ -305,9 +327,19 @@ export function ArticleDetailPage({
           {/* Author, Published & Updated Metadata */}
           <div className="mt-5 pt-4 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-[13px] text-slate-600 dark:text-slate-300">
             <div>
-              <span className="font-bold text-[#0D1B3E] dark:text-white">
-                {article.authorName}
-              </span>
+              {matchedReporter && onOpenAuthor ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenAuthor(matchedReporter.id)}
+                  className="font-bold text-[#0D1B3E] dark:text-white hover:text-[#D90429] underline-offset-2 hover:underline transition-colors"
+                >
+                  {article.authorName}
+                </button>
+              ) : (
+                <span className="font-bold text-[#0D1B3E] dark:text-white">
+                  {article.authorName}
+                </span>
+              )}
               <span className="mx-2 text-slate-300">|</span>
               <span>{article.location}</span>
               <span className="mx-2 text-slate-300">|</span>
@@ -553,6 +585,13 @@ export function ArticleDetailPage({
               </div>
             )}
 
+            {article.correctionNote && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[12.5px] text-amber-900 dark:text-amber-200">
+                <span className="font-bold">संपादकीय सुधार / अपडेट नोट: </span>
+                {article.correctionNote}
+              </div>
+            )}
+
             <div className="flex items-center justify-between pt-2">
               <button
                 type="button"
@@ -619,7 +658,10 @@ export function ArticleDetailPage({
                   placeholder="इस खबर पर अपने विचार लिखें..."
                   className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[14px] dark:text-white focus:outline-none focus:border-[#0D1B3E]"
                 />
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11.5px] text-slate-500">
+                    टिप्पणियाँ संपादकीय समीक्षा के बाद सार्वजनिक की जाती हैं।
+                  </span>
                   <button
                     type="submit"
                     disabled={postingComment || commentText.trim().length < 2}
@@ -629,6 +671,11 @@ export function ArticleDetailPage({
                     <span>{postingComment ? 'भेजा जा रहा है...' : 'टिप्पणी पोस्ट करें'}</span>
                   </button>
                 </div>
+                {commentNotice && (
+                  <p className="text-[12.5px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg px-3 py-2">
+                    {commentNotice}
+                  </p>
+                )}
               </form>
             ) : (
               <div className="mt-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
@@ -657,9 +704,16 @@ export function ArticleDetailPage({
                     className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700"
                   >
                     <div className="flex items-center justify-between text-[12px]">
-                      <span className="font-bold text-[#0D1B3E] dark:text-white">
-                        {c.authorName}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#0D1B3E] dark:text-white">
+                          {c.authorName}
+                        </span>
+                        {c.status === 'pending' && (
+                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10.5px] font-bold">
+                            समीक्षाधीन
+                          </span>
+                        )}
+                      </div>
                       <span className="text-slate-500">
                         {formatRelativeTime(c.createdAt, language)}
                       </span>

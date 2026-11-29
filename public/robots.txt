@@ -1,6 +1,10 @@
 User-agent: *
 Allow: /
+Disallow: /admin
 Disallow: /admin/
 Disallow: /admin/login
+Disallow: /search
+Disallow: /bookmarks
 
 Sitemap: https://mediamintnews.com/sitemap.xml
+Sitemap: https://mediamintnews.com/news-sitemap.xml

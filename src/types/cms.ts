@@ -51,9 +51,20 @@ export interface Article {
   seoTitle?: string;
   seoDescription?: string;
   focusKeyword?: string;
+  correctionNote?: string;
   publishedAt: string;
   scheduledFor?: string;
   createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  status: 'active' | 'unsubscribed';
+  consentAccepted: boolean;
+  source?: string;
+  createdAt: string;
   updatedAt?: string;
 }
 

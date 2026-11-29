@@ -78,7 +78,12 @@ function emitEvent(eventName: string, params?: Record<string, string | number | 
   }
 }
 
+let lastTrackedPagePath = '';
+const viewedArticlesInSession = new Set<string>();
+
 export function trackPageView(pagePath: string, pageTitle: string): void {
+  if (!pagePath || pagePath === lastTrackedPagePath) return;
+  lastTrackedPagePath = pagePath;
   emitEvent('page_view', {
     page_path: pagePath,
     page_title: pageTitle,
@@ -86,6 +91,8 @@ export function trackPageView(pagePath: string, pageTitle: string): void {
 }
 
 export function trackArticleView(articleId: string, category: string, title: string): void {
+  if (!articleId || viewedArticlesInSession.has(articleId)) return;
+  viewedArticlesInSession.add(articleId);
   emitEvent('article_view', {
     article_id: articleId,
     article_category: category,

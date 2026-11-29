@@ -217,13 +217,24 @@ export const DEFAULT_ARTICLES: Article[] = [
 
 export const DEFAULT_BREAKING_ALERTS: BreakingAlert[] = [
   {
+    id: 'brk-cg-mahasamund-javed-chauhan',
+    headline: 'महासमुंद: जावेद चौहान बने जिला कांग्रेस कमेटी महासमुंद के महामंत्री, दिव्येश चन्द्राकर व तनवीर सईद ख्वाजा उपाध्यक्ष नियुक्त',
+    summary: 'पीसीसी अध्यक्ष दीपक बैज के निर्देश, मलकीत सिंह गैंदू के अनुमोदन व विधायक द्वारिकाधीश यादव की अनुशंसा पर जिला कार्यकारिणी में नई नियुक्तियां।',
+    category: 'chhattisgarh',
+    location: 'महासमुंद',
+    articleId: 'cg-mahasamund-javed-chauhan-district-congress-general-secretary',
+    priority: 1,
+    active: true,
+    timestamp: '2026-11-29T15:02:00.000Z',
+  },
+  {
     id: 'brk-cg-eow-200kg-gold',
     headline: 'छत्तीसगढ़ शराब घोटाला जांच में बड़ा खुलासा: EOW पूछताछ में अवैध कमाई से 200 किलो से अधिक सोना खरीदने की बात आई सामने',
     summary: 'आरोपी कारोबारी विकास अग्रवाल की रिमांड के दौरान बुलियन नेटवर्क और मनी ट्रेल के अहम सुराग मिले।',
     category: 'chhattisgarh',
     location: 'रायपुर',
     articleId: 'fresh-4h-chhattisgarh-1',
-    priority: 1,
+    priority: 2,
     active: true,
     timestamp: '2026-11-29T12:24:00.000Z',
   },

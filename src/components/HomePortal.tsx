@@ -54,7 +54,7 @@ interface HomePortalProps {
   onPlayVideo: (article: Article) => void;
   onOpenCitizen: () => void;
   onOpenAdvertise: () => void;
-  onSubscribeNewsletter: (email: string) => void;
+  onSubscribeNewsletter: (email: string) => Promise<'subscribed' | 'already_subscribed'>;
 }
 
 const DEFAULT_SECTION_ORDER = [
@@ -357,7 +357,12 @@ export function HomePortal({
   const [latestFilter, setLatestFilter] = useState<string>('all');
   const [latestVisibleCount, setLatestVisibleCount] = useState<number>(8);
   const [newsletterEmail, setNewsletterEmail] = useState('');
-  const [newsletterDone, setNewsletterDone] = useState(false);
+  const [newsletterConsent, setNewsletterConsent] = useState(true);
+  const [newsletterSubmitting, setNewsletterSubmitting] = useState(false);
+  const [newsletterFeedback, setNewsletterFeedback] = useState<{
+    type: 'success' | 'info' | 'error';
+    message: string;
+  } | null>(null);
 
   const published = useMemo(() => {
     const getRecencyMs = (article: Article): number => {
@@ -1481,34 +1486,90 @@ export function HomePortal({
             सुबह की टॉप 10 खबरें सीधे अपने ईमेल पर पाएं
           </h3>
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (!newsletterEmail.includes('@')) return;
-              onSubscribeNewsletter(newsletterEmail);
-              setNewsletterEmail('');
-              setNewsletterDone(true);
-              setTimeout(() => setNewsletterDone(false), 3500);
+              const clean = newsletterEmail.trim().toLowerCase();
+              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+                setNewsletterFeedback({
+                  type: 'error',
+                  message: 'कृपया एक मान्य ईमेल पता दर्ज करें।',
+                });
+                return;
+              }
+              if (!newsletterConsent) {
+                setNewsletterFeedback({
+                  type: 'error',
+                  message: 'सब्सक्राइब करने के लिए कृपया गोपनीयता सहमति चेकबॉक्स चुनें।',
+                });
+                return;
+              }
+              setNewsletterSubmitting(true);
+              setNewsletterFeedback(null);
+              try {
+                const status = await onSubscribeNewsletter(clean);
+                if (status === 'already_subscribed') {
+                  setNewsletterFeedback({
+                    type: 'info',
+                    message: 'यह ईमेल पता पहले से MediaMintNews न्यूज़लेटर में पंजीकृत है।',
+                  });
+                } else {
+                  setNewsletterEmail('');
+                  setNewsletterFeedback({
+                    type: 'success',
+                    message: 'धन्यवाद! आपका ईमेल MediaMintNews न्यूज़लेटर में सफलतापूर्वक सहेजा गया है।',
+                  });
+                }
+              } catch {
+                setNewsletterFeedback({
+                  type: 'error',
+                  message: 'सब्सक्रिप्शन सेव करने में अस्थायी त्रुटि हुई। कृपया कुछ देर बाद पुनः प्रयास करें।',
+                });
+              } finally {
+                setNewsletterSubmitting(false);
+              }
             }}
-            className="mt-3 flex items-center gap-2"
+            className="mt-3 space-y-2.5"
           >
-            <input
-              type="email"
-              required
-              value={newsletterEmail}
-              onChange={(e) => setNewsletterEmail(e.target.value)}
-              placeholder="अपना ईमेल पता लिखें..."
-              className="flex-1 min-w-0 w-full h-10 px-3 sm:px-3.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white focus:outline-none focus:border-[#0D1B3E]"
-            />
-            <button
-              type="submit"
-              className="h-10 px-3.5 sm:px-4 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors"
-            >
-              सब्सक्राइब करें
-            </button>
+            <div className="flex items-center gap-2">
+              <input
+                type="email"
+                required
+                value={newsletterEmail}
+                onChange={(e) => setNewsletterEmail(e.target.value)}
+                placeholder="अपना ईमेल पता लिखें..."
+                className="flex-1 min-w-0 w-full h-10 px-3 sm:px-3.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white focus:outline-none focus:border-[#0D1B3E]"
+              />
+              <button
+                type="submit"
+                disabled={newsletterSubmitting}
+                className="h-10 px-3.5 sm:px-4 rounded-lg bg-[#D90429] hover:bg-[#B80322] disabled:opacity-60 text-white text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors"
+              >
+                {newsletterSubmitting ? 'सहेजा जा रहा...' : 'सब्सक्राइब करें'}
+              </button>
+            </div>
+            <label className="flex items-start gap-2 text-[11.5px] text-slate-500 dark:text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newsletterConsent}
+                onChange={(e) => setNewsletterConsent(e.target.checked)}
+                className="mt-0.5 rounded border-slate-300"
+              />
+              <span>
+                मैं MediaMintNews से दैनिक समाचार अपडेट प्राप्त करने और गोपनीयता नीति के अनुसार ईमेल संग्रहण की सहमति देता/देती हूँ।
+              </span>
+            </label>
           </form>
-          {newsletterDone && (
-            <p className="text-[12px] font-semibold text-emerald-600 mt-2">
-              धन्यवाद! MediaMintNews न्यूज़लेटर सेवा सक्रिय हो गई है।
+          {newsletterFeedback && (
+            <p
+              className={`text-[12px] font-semibold mt-2 ${
+                newsletterFeedback.type === 'success'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : newsletterFeedback.type === 'info'
+                  ? 'text-sky-700 dark:text-sky-300'
+                  : 'text-[#D90429]'
+              }`}
+            >
+              {newsletterFeedback.message}
             </p>
           )}
         </div>

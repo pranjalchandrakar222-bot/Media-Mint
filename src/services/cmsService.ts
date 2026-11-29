@@ -37,6 +37,7 @@ import type {
   Category,
   CitizenSubmission,
   MediaItem,
+  NewsletterSubscriber,
   Reporter,
   SiteSettings,
   UserProfile,
@@ -260,6 +261,7 @@ export async function saveArticle(article: Article): Promise<void> {
     references: (article.references || []).slice(0, 10),
     views: Math.max(0, Number(article.views) || 0),
     readMinutes: Math.min(60, Math.max(1, Number(article.readMinutes) || 2)),
+    correctionNote: article.correctionNote?.trim().slice(0, 400) || undefined,
     updatedAt: new Date().toISOString(),
   });
 
@@ -547,17 +549,75 @@ export async function logAdminActivity(
   }
 }
 
+function hashEmailForDocId(normalizedEmail: string): string {
+  // Deterministic dual-32-bit FNV-1a hash (matches ^[a-zA-Z0-9_\-]+$, zero PII in document ID)
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < normalizedEmail.length; i++) {
+    const ch = normalizedEmail.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const part2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `nl_${part1}${part2}`;
+}
+
+export async function subscribeNewsletterEmail(
+  rawEmail: string,
+  source = 'homepage'
+): Promise<'subscribed' | 'already_subscribed'> {
+  const email = rawEmail.trim().toLowerCase().slice(0, 160);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('कृपया एक मान्य ईमेल पता दर्ज करें।');
+  }
+  const id = hashEmailForDocId(email);
+  const now = new Date().toISOString();
+  const payload: NewsletterSubscriber = {
+    id,
+    email,
+    status: 'active',
+    consentAccepted: true,
+    source: source.slice(0, 40),
+    createdAt: now,
+  };
+  try {
+    await setDoc(doc(db, 'newsletterSubscribers', id), stripUndefined(payload as unknown as Record<string, unknown>));
+    return 'subscribed';
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    // Deterministic doc ID: if a non-admin tries to create an already-existing subscriber doc,
+    // Firestore evaluates update (admin-only) and returns permission-denied -> handle duplicate cleanly without leaking PII.
+    if (code === 'permission-denied') {
+      return 'already_subscribed';
+    }
+    handleFirestoreError(err, OperationType.CREATE, `newsletterSubscribers/${id}`);
+  }
+}
+
+export async function removeNewsletterSubscriber(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'newsletterSubscribers', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `newsletterSubscribers/${id}`);
+  }
+}
+
 export async function fetchAdminCollections(): Promise<{
   users: UserProfile[];
   admins: AdminRoleRecord[];
   logs: ActivityLog[];
   submissions: CitizenSubmission[];
+  newsletterSubscribers: NewsletterSubscriber[];
 }> {
-  const [usersSnap, adminsSnap, logsSnap, subSnap] = await Promise.all([
+  const [usersSnap, adminsSnap, logsSnap, subSnap, nlSnap] = await Promise.all([
     getDocs(collection(db, 'users')).catch(() => null),
     getDocs(collection(db, 'admins')).catch(() => null),
     getDocs(collection(db, 'activityLogs')).catch(() => null),
     getDocs(collection(db, 'citizenSubmissions')).catch(() => null),
+    getDocs(collection(db, 'newsletterSubscribers')).catch(() => null),
   ]);
 
   const users = usersSnap ? usersSnap.docs.map((d) => d.data() as UserProfile) : [];
@@ -573,8 +633,13 @@ export async function fetchAdminCollections(): Promise<{
         .map((d) => d.data() as CitizenSubmission)
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     : [];
+  const newsletterSubscribers = nlSnap
+    ? nlSnap.docs
+        .map((d) => d.data() as NewsletterSubscriber)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    : [];
 
-  return { users, admins, logs, submissions };
+  return { users, admins, logs, submissions, newsletterSubscribers };
 }
 
 /**

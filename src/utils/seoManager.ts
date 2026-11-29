@@ -1,4 +1,4 @@
-import type { Article, Category, SiteSettings } from '../types/cms';
+import type { Article, Category, Reporter, SiteSettings } from '../types/cms';
 import { isPublicHttpsImageUrl } from './imageCompression';
 
 export const CANONICAL_ORIGIN = 'https://mediamintnews.com';
@@ -161,6 +161,7 @@ export interface RouteSeoPayload {
   noIndex?: boolean;
   article?: Article | null;
   category?: Category | null;
+  reporter?: Reporter | null;
   settings: SiteSettings;
 }
 
@@ -172,6 +173,7 @@ export function applyRouteSeo({
   noIndex = false,
   article,
   category,
+  reporter,
   settings,
 }: RouteSeoPayload): void {
   if (typeof document === 'undefined') return;
@@ -256,6 +258,9 @@ export function applyRouteSeo({
       author: {
         '@type': 'Person',
         name: article.authorName || siteName,
+        ...(article.authorId
+          ? { url: buildCanonicalUrl(`/author/${encodeURIComponent(article.authorId)}`) }
+          : {}),
       },
       publisher: {
         '@type': 'NewsMediaOrganization',
@@ -324,6 +329,43 @@ export function applyRouteSeo({
             '@type': 'ListItem',
             position: 2,
             name: category.nameHi,
+            item: canonicalUrl,
+          },
+        ],
+      });
+    } else if (reporter) {
+      upsertJsonLd('route', {
+        '@context': 'https://schema.org',
+        '@type': 'ProfilePage',
+        url: canonicalUrl,
+        inLanguage: 'hi-IN',
+        mainEntity: {
+          '@type': 'Person',
+          name: reporter.name,
+          jobTitle: reporter.designation,
+          description: reporter.bio || `${reporter.name} — ${reporter.designation}, ${siteName}`,
+          url: canonicalUrl,
+          worksFor: {
+            '@type': 'NewsMediaOrganization',
+            name: siteName,
+            url: `${CANONICAL_ORIGIN}/`,
+          },
+        },
+      });
+      upsertJsonLd('breadcrumb', {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'होम',
+            item: `${CANONICAL_ORIGIN}/`,
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: reporter.name,
             item: canonicalUrl,
           },
         ],
