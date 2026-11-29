@@ -1,6 +1,6 @@
 {
-  "name": "लोकवाणी — हिंदी समाचार",
-  "description": "ताज़ा स्थानीय, राष्ट्रीय और अंतरराष्ट्रीय हिंदी समाचार, रियल-टाइम लाइव अपडेट और ब्रेकिंग न्यूज़ पुश अलर्ट।",
+  "name": "MediaMintNews",
+  "description": "MediaMintNews — छत्तीसगढ़, देश, दुनिया, राजनीति, बिजनेस, खेल, टेक्नोलॉजी और ताज़ा ब्रेकिंग न्यूज़ का विश्वसनीय हिंदी डिजिटल न्यूज़ पोर्टल।",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

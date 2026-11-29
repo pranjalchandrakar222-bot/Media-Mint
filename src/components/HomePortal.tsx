@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ArrowRight,
   BarChart3,
   Calendar,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
   Clock,
   Cpu,
   Eye,
+  Flame,
   Globe,
   GraduationCap,
   HeartPulse,
@@ -37,6 +39,7 @@ import {
   getCategoryName,
 } from '../utils/formatters';
 import { NewsImage } from './NewsImage';
+import { TestAdSlot } from './TestAdSlot';
 
 interface HomePortalProps {
   articles: Article[];
@@ -48,23 +51,276 @@ interface HomePortalProps {
   onSelectCategory: (slug: string, subcategory?: string) => void;
   onPlayVideo: (article: Article) => void;
   onOpenCitizen: () => void;
+  onOpenAdvertise: () => void;
   onSubscribeNewsletter: (email: string) => void;
 }
 
-/** Custom compact SVG silhouettes matching the Chhattisgarh & India icons in the mockup */
+const DEFAULT_SECTION_ORDER = [
+  'top_ad',
+  'hero_bento',
+  'category_icons',
+  'latest_feed',
+  'cg_and_video',
+  'ad_banner',
+  'desh_rajneeti',
+  'duniya_business',
+  'mid_ad',
+  'khel_manoranjan',
+  'tech_edu_jobs',
+  'lifestyle_more',
+  'editors_factcheck',
+  'footer_ad',
+  'citizen_newsletter',
+] as const;
+
+/** Geographically accurate Chhattisgarh map silhouette (Balrampur-Jashpur NE crest, Koriya lobe, Raipur-Mahasamund waist, Bastar-Bijapur-Sukma tail) */
 function ChhattisgarhIcon() {
   return (
-    <svg viewBox="0 0 36 36" className="w-8 h-8 text-[#EA580C]" fill="currentColor" aria-hidden="true">
-      <path d="M19 3c2.5 0 5.5 2 5 4.8-.4 2.2-2.6 3.5-2.6 5.7 0 2 2.2 3.2 2 5.5-.2 2.5-2.8 4.2-3.5 6.8-.6 2.1-.4 5.2-2.2 6.8-1.5 1.3-3.5-.5-4.2-2.4-.8-2.2.4-4.5-.5-6.6-.9-2-3.2-2.8-3.4-5.2-.2-2.2 1.8-3.8 2.4-6 .5-1.9-.6-4.1.8-5.7C14.1 5.3 16.5 3 19 3z" />
+    <svg
+      viewBox="0 0 80 114"
+      className="w-8 h-8 text-[#EA580C]"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M58.5 4 L64.5 14.5 L69.7 26.5 L61.2 36 L56.8 46 L52.4 51 L43.8 61 L38.6 72.5 L38.3 86.2 L32.8 95.3 L26 108.5 L18.8 98.5 L10.2 90 L14.5 79 L18.4 68 L14.6 59 L15.5 47 L22.7 34.5 L30.3 25.7 L32.8 14.2 L41.9 8.6 L50.5 6.5 Z" />
     </svg>
   );
 }
 
+/** Geographically accurate India map silhouette (full J&K-Ladakh crown, Gujarat Kutch/Saurashtra, Deccan peninsula to Kanyakumari, Seven Sisters Northeast, islands) */
 function IndiaMapIcon() {
   return (
-    <svg viewBox="0 0 36 36" className="w-8 h-8 text-[#F97316]" fill="currentColor" aria-hidden="true">
-      <path d="M16 3l3.2 2.2 2.4-.8 1.4 3.2-2 2.4 2.8 2.2 4.2.8 1.5 2.4-2.5 2.8-3.4-.6-2.4 3.8-1.6 5.2-2.6 6.2-1.8.2-2.4-6.4-2.2-4.8-3.4-1.8-.4-2.8 2.6-2.2-.8-2.4 3.6-2.4 1.6-3.2L16 3z" />
+    <svg
+      viewBox="0 0 100 110"
+      className="w-8 h-8 text-[#F97316]"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M18.7 5.3 L24.8 4.2 L31 8 L37 9.3 L41 13.3 L37.9 19.6 L38.6 23.9 L44.7 27.2 L41.9 31.5 L52.3 36.5 L65.4 39.1 L66.6 34.8 L68.8 36.8 L71.5 38.4 L77.3 37.8 L82.8 33.1 L90.4 30.2 L94.7 34.1 L91 37.1 L87.7 40.8 L86.2 46.4 L81.9 54.3 L79.1 48.7 L76.4 51 L75.8 46.7 L79.5 44.1 L72.1 43.8 L71.5 40.8 L67.2 40.1 L68.8 47.1 L69.1 55 L64.5 55.7 L62.4 60 L56.9 63.3 L51.7 68.6 L45 74.2 L41.9 79.2 L42.5 83.8 L41 93.1 L36.1 96.7 L34 100.8 L30.3 94.7 L25.8 84.5 L22.7 75.9 L19.6 63.9 L19 55.3 L18.7 53.3 L15.7 58 L8.1 53.7 L12 51.7 L6.5 49 L13.8 45.4 L11.7 38.1 L19.6 32.8 L25.1 22.5 L23.9 17.2 L21.8 12.6 Z" />
+      <circle cx="21" cy="91.5" r="1.6" />
+      <circle cx="82" cy="83.5" r="1.6" />
+      <circle cx="83.2" cy="90.5" r="1.6" />
+      <circle cx="84.5" cy="97.5" r="1.5" />
     </svg>
+  );
+}
+
+interface SectionHeadingProps {
+  title: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+function SectionHeading({ title, actionLabel, onAction }: SectionHeadingProps) {
+  return (
+    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-700 mb-4">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="inline-flex gap-1 shrink-0" aria-hidden="true">
+          <span className="w-1.5 h-5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
+          <span className="w-1.5 h-5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
+        </span>
+        <h2 className="text-[18px] sm:text-[20px] font-extrabold text-[#0D1B3E] dark:text-white border-b-2 border-[#D90429] pb-0.5 truncate">
+          {title}
+        </h2>
+      </div>
+      {actionLabel && onAction && (
+        <button
+          type="button"
+          onClick={onAction}
+          className="inline-flex items-center gap-1 text-[12.5px] sm:text-[13.5px] font-bold text-[#D90429] hover:underline whitespace-nowrap shrink-0"
+        >
+          <span>{actionLabel}</span>
+          <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface CategorySpotlightProps {
+  title: string;
+  slug: string;
+  items: Article[];
+  language: LanguageMode;
+  onOpenArticle: (article: Article) => void;
+  onSelectCategory: (slug: string) => void;
+}
+
+function CategorySpotlightColumn({
+  title,
+  slug,
+  items,
+  language,
+  onOpenArticle,
+  onSelectCategory,
+}: CategorySpotlightProps) {
+  if (items.length === 0) return null;
+  const [lead, ...rest] = items;
+
+  return (
+    <div className="min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs flex flex-col">
+      <SectionHeading
+        title={title}
+        actionLabel={language === 'hi' ? 'और देखें' : 'More'}
+        onAction={() => onSelectCategory(slug)}
+      />
+
+      {/* Lead Story */}
+      <button
+        type="button"
+        onClick={() => onOpenArticle(lead)}
+        className="group text-left block w-full focus-visible:outline-none"
+      >
+        <div className="relative rounded-xl overflow-hidden">
+          <NewsImage
+            src={lead.imageUrl}
+            alt={lead.title}
+            aspectClass="aspect-[16/9]"
+          />
+          <span
+            className={`absolute bottom-2 left-2 px-2 py-0.5 rounded text-[11px] font-bold ${getCategoryBadgeColor(
+              lead.category
+            )}`}
+          >
+            {lead.subcategory || lead.location}
+          </span>
+        </div>
+        <h3 className="text-[16.5px] sm:text-[18px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-2.5 line-clamp-2 transition-colors">
+          {lead.title}
+        </h3>
+        <p className="text-[13px] text-slate-600 dark:text-slate-300 mt-1.5 line-clamp-2 leading-relaxed">
+          {lead.summary}
+        </p>
+        <div className="flex items-center gap-3 text-[11.5px] text-slate-500 dark:text-slate-400 mt-2 tabular-nums">
+          <span className="inline-flex items-center gap-1">
+            <Clock className="w-3 h-3" />
+            {formatRelativeTime(lead.publishedAt, language)}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Eye className="w-3 h-3" />
+            {formatViews(lead.views, language)}
+          </span>
+        </div>
+      </button>
+
+      {/* Stacked Sub-Stories */}
+      {rest.length > 0 && (
+        <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1 flex flex-col justify-between">
+          {rest.slice(0, 3).map((story) => (
+            <button
+              key={story.id}
+              type="button"
+              onClick={() => onOpenArticle(story)}
+              className="group w-full text-left py-2.5 first:pt-0 last:pb-0 flex items-center gap-3 focus-visible:outline-none"
+            >
+              <div className="w-24 h-16 rounded-lg overflow-hidden shrink-0">
+                <NewsImage
+                  src={story.imageUrl}
+                  alt={story.title}
+                  aspectClass="w-full h-full"
+                  className="w-full h-full"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="text-[13.5px] sm:text-[14px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] line-clamp-2 transition-colors">
+                  {story.title}
+                </h4>
+                <div className="flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  <span>{formatRelativeTime(story.publishedAt, language)}</span>
+                  <span>·</span>
+                  <span>{formatViews(story.views, language)}</span>
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface CompactCategoryColumnProps {
+  title: string;
+  slug: string;
+  items: Article[];
+  language: LanguageMode;
+  maxSubItems?: number;
+  onOpenArticle: (article: Article) => void;
+  onSelectCategory: (slug: string) => void;
+}
+
+function CompactCategoryColumn({
+  title,
+  slug,
+  items,
+  language,
+  maxSubItems = 3,
+  onOpenArticle,
+  onSelectCategory,
+}: CompactCategoryColumnProps) {
+  if (items.length === 0) return null;
+  const [lead, ...rest] = items;
+
+  return (
+    <div className="min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-xs flex flex-col">
+      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700 mb-3">
+        <h3 className="text-[16px] sm:text-[17px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-1.5 truncate">
+          <span className="w-1.5 h-4 bg-[#D90429] rounded-xs shrink-0" />
+          <span className="truncate">{title}</span>
+        </h3>
+        <button
+          type="button"
+          onClick={() => onSelectCategory(slug)}
+          className="text-[12px] font-bold text-[#D90429] hover:underline whitespace-nowrap shrink-0"
+        >
+          {language === 'hi' ? 'सभी →' : 'All →'}
+        </button>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onOpenArticle(lead)}
+        className="group text-left block w-full focus-visible:outline-none"
+      >
+        <div className="rounded-xl overflow-hidden">
+          <NewsImage
+            src={lead.imageUrl}
+            alt={lead.title}
+            aspectClass="aspect-[16/10]"
+          />
+        </div>
+        <h4 className="text-[14.5px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug mt-2.5 line-clamp-2 transition-colors">
+          {lead.title}
+        </h4>
+        <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block tabular-nums">
+          {formatRelativeTime(lead.publishedAt, language)} ·{' '}
+          {formatViews(lead.views, language)}
+        </span>
+      </button>
+
+      {rest.length > 0 && (
+        <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1">
+          {rest.slice(0, maxSubItems).map((story) => (
+            <button
+              key={story.id}
+              type="button"
+              onClick={() => onOpenArticle(story)}
+              className="group w-full text-left py-2 first:pt-0 last:pb-0 flex items-start gap-2 focus-visible:outline-none"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#D90429] shrink-0 mt-2" />
+              <div className="min-w-0 flex-1">
+                <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block transition-colors">
+                  {story.title}
+                </span>
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 block tabular-nums">
+                  {formatRelativeTime(story.publishedAt, language)}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -78,17 +334,23 @@ export function HomePortal({
   onSelectCategory,
   onPlayVideo,
   onOpenCitizen,
+  onOpenAdvertise,
   onSubscribeNewsletter,
 }: HomePortalProps) {
   const [slideIdx, setSlideIdx] = useState(0);
+  const [latestFilter, setLatestFilter] = useState<string>('all');
+  const [latestVisibleCount, setLatestVisibleCount] = useState<number>(8);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterDone, setNewsletterDone] = useState(false);
 
-  const published = articles.filter((a) => a.status === 'published');
+  const published = useMemo(
+    () => articles.filter((a) => a.status === 'published'),
+    [articles]
+  );
 
-  // Featured Slider (Left Hero Card)
-  const featuredSlides = published.filter((a) => a.isFeatured).slice(0, 4);
-  const slides = featuredSlides.length > 0 ? featuredSlides : published.slice(0, 3);
+  // Featured Slider (Left Hero Card — up to 5 slides)
+  const featuredSlides = published.filter((a) => a.isFeatured).slice(0, 5);
+  const slides = featuredSlides.length > 0 ? featuredSlides : published.slice(0, 4);
   const activeSlide = slides[slideIdx % Math.max(1, slides.length)];
 
   useEffect(() => {
@@ -101,9 +363,9 @@ export function HomePortal({
 
   // Middle Stack (3 cards: Desh, Khel, Technology or next 3 non-slide stories)
   const middlePreferredIds = [
-    'desh-viksit-bharat-2047',
-    'khel-india-series-lead-rohit-century',
-    'tech-india-ai-startups-3x-funding',
+    'desh-parliament-special-session-850-seats',
+    'khel-rohit-sharma-mumbai-indians-captain',
+    'tech-hmd-rise-sarvam-indus-ai-launch',
   ];
   const middleCards: Article[] = [];
   for (const id of middlePreferredIds) {
@@ -117,13 +379,14 @@ export function HomePortal({
     }
   }
 
-  // Right Red Top News Card (5 items)
+  // Right Red Top News Card (6 items for denser editorial column)
   const topNewsPreferredIds = [
-    'top-cg-new-industrial-policy',
-    'top-mahasamund-200-jobs',
-    'top-openai-new-ai-model',
-    'top-ipl-2027-hosting-update',
-    'top-winter-flu-viral-doctor-advice',
+    'business-rbi-daily-crr-cut-90-percent',
+    'cg-mahasamund-excise-team-attack',
+    'jobs-cgpsc-sse-2026-notification-delay-update',
+    'khel-ipl-2027-auction-goa-dec-16-1220-players',
+    'lifestyle-winter-flu-viral-doctor-advisory',
+    'duniya-israel-hamas-gaza-ceasefire-talks',
   ];
   const topNews: Article[] = [];
   for (const id of topNewsPreferredIds) {
@@ -131,38 +394,99 @@ export function HomePortal({
     if (found) topNews.push(found);
   }
   for (const a of published.filter((x) => x.isTrending)) {
-    if (topNews.length >= 5) break;
+    if (topNews.length >= 6) break;
     if (!topNews.some((t) => t.id === a.id)) topNews.push(a);
   }
 
-  // Chhattisgarh News 3-card Grid
-  const cgPreferredIds = [
-    'cg-chitrakote-waterfall-tourists',
-    'cg-dhan-kharidi-farmers-relief',
-    'cg-mahasamund-hospital-facilities',
-  ];
-  const cgCards: Article[] = [];
-  for (const id of cgPreferredIds) {
-    const found = published.find((a) => a.id === id);
-    if (found) cgCards.push(found);
-  }
-  for (const a of published.filter((x) => x.category === 'chhattisgarh')) {
-    if (cgCards.length >= 3) break;
-    if (!cgCards.some((c) => c.id === a.id) && a.id !== slides[0]?.id) {
-      cgCards.push(a);
+  // Helper to fetch stories by category slug
+  const getByCategory = (slug: string, limit: number) =>
+    published.filter((a) => a.category === slug).slice(0, limit);
+
+  // Latest News Feed (filterable + expandable)
+  const latestPool = useMemo(() => {
+    const base =
+      latestFilter === 'all'
+        ? published
+        : published.filter((a) => a.category === latestFilter);
+    return base;
+  }, [published, latestFilter]);
+
+  const latestItems = latestPool.slice(0, latestVisibleCount);
+
+  // Most Read Sidebar (Top 6 by views)
+  const mostRead = useMemo(
+    () => [...published].sort((a, b) => b.views - a.views).slice(0, 6),
+    [published]
+  );
+
+  // Chhattisgarh News (Expanded to 6 cards: 3 main + 3 compact district cards)
+  const cgCards = useMemo(() => {
+    const preferred = [
+      'cg-cm-vishnudeo-sai-ambikapur-raipur-schedule-29-nov',
+      'cg-mahasamund-alok-chandrakar-20-day-rojgar-band',
+      'cg-bhupesh-baghel-durg-bhilai-program-29-nov',
+      'cg-mahasamund-excise-team-attack',
+      'cg-dhan-kharidi-farmers-relief',
+      'cg-vidhansabha-winter-session',
+    ];
+    const list: Article[] = [];
+    for (const id of preferred) {
+      const found = published.find((a) => a.id === id);
+      if (found) list.push(found);
     }
-  }
+    for (const a of published.filter((x) => x.category === 'chhattisgarh')) {
+      if (list.length >= 6) break;
+      if (!list.some((c) => c.id === a.id)) list.push(a);
+    }
+    return list;
+  }, [published]);
 
-  // Video News Highlight
-  const videoHighlight =
-    published.find((a) => a.isVideo) || published[published.length - 1];
+  // Video & Special Reports Highlight (1 lead video + 3 quick video/special items)
+  const videoPool = useMemo(() => {
+    const vids = published.filter((a) => a.isVideo || Boolean(a.videoUrl));
+    const specials = published.filter(
+      (a) =>
+        a.category === 'special-reports' && !vids.some((v) => v.id === a.id)
+    );
+    return [...vids, ...specials, ...published.slice(0, 4)].slice(0, 4);
+  }, [published]);
+  const videoHighlight = videoPool[0];
+  const extraVideos = videoPool.slice(1, 4);
 
-  // Editor's Picks & Fact Check
-  const editorPicks = published.filter((a) => a.isEditorPick).slice(0, 4);
-  const factChecks = published.filter((a) => a.category === 'fact-check').slice(0, 2);
+  // Category Blocks
+  const deshStories = getByCategory('desh', 4);
+  const rajneetiStories = getByCategory('rajneeti', 4);
+  const duniyaStories = getByCategory('duniya', 4);
+  const businessStories = getByCategory('business', 4);
+  const khelStories = getByCategory('khel', 4);
+  const manoranjanStories = getByCategory('manoranjan', 4);
+  const techStories = getByCategory('technology', 4);
+  const shikshaStories = getByCategory('shiksha', 4);
+  const jobsStories = getByCategory('sarkari-naukri', 4);
+  const lifestyleStories = getByCategory('lifestyle', 3);
+  const autoStories = getByCategory('automobile', 3);
+  const dharmaStories = getByCategory('dharma', 3);
+  const viralStories = getByCategory('viral', 3);
 
-  // Active Homepage Ad
+  // Editor's Picks, Explainers, Opinion & Fact Check
+  const editorPicks = useMemo(() => {
+    const picks = published.filter(
+      (a) =>
+        a.isEditorPick ||
+        a.category === 'opinion' ||
+        a.category === 'explainer' ||
+        a.category === 'special-reports'
+    );
+    return (picks.length >= 6 ? picks : published).slice(0, 6);
+  }, [published]);
+
+  const factChecks = getByCategory('fact-check', 3);
+
+  // Active CMS Ads by Slot
+  const headerAd = ads.find((ad) => ad.active && ad.slot === 'header');
   const homepageAd = ads.find((ad) => ad.active && ad.slot === 'homepage');
+  const sidebarAd = ads.find((ad) => ad.active && ad.slot === 'sidebar');
+  const footerAd = ads.find((ad) => ad.active && ad.slot === 'footer');
 
   const quickCategoryTiles = [
     { slug: 'chhattisgarh', labelHi: 'छत्तीसगढ़', labelEn: 'Chhattisgarh', icon: <ChhattisgarhIcon /> },
@@ -177,20 +501,43 @@ export function HomePortal({
     { slug: 'lifestyle', labelHi: 'लाइफस्टाइल', labelEn: 'Lifestyle', icon: <HeartPulse className="w-7 h-7 text-[#DC2626]" strokeWidth={1.8} /> },
   ];
 
+  const latestFilterTabs = [
+    { slug: 'all', label: language === 'hi' ? 'सभी ताज़ा' : 'All Latest' },
+    { slug: 'chhattisgarh', label: language === 'hi' ? 'छत्तीसगढ़' : 'CG' },
+    { slug: 'desh', label: language === 'hi' ? 'देश' : 'National' },
+    { slug: 'duniya', label: language === 'hi' ? 'दुनिया' : 'World' },
+    { slug: 'rajneeti', label: language === 'hi' ? 'राजनीति' : 'Politics' },
+    { slug: 'business', label: language === 'hi' ? 'बिजनेस' : 'Business' },
+    { slug: 'khel', label: language === 'hi' ? 'खेल' : 'Sports' },
+    { slug: 'technology', label: language === 'hi' ? 'टेक्नोलॉजी' : 'Tech' },
+    { slug: 'sarkari-naukri', label: language === 'hi' ? 'सरकारी नौकरी' : 'Jobs' },
+  ];
+
   const hidden = new Set(settings.hiddenSections || []);
-  const order =
-    settings.sectionOrder && settings.sectionOrder.length > 0
-      ? settings.sectionOrder
-      : [
-          'hero_bento',
-          'category_icons',
-          'cg_and_video',
-          'editors_factcheck',
-          'ad_banner',
-          'citizen_newsletter',
-        ];
+
+  // Ensure legacy Firestore sectionOrder automatically includes newly added rich sections & test ad slots
+  const effectiveOrder = useMemo(() => {
+    const saved = settings.sectionOrder || [];
+    if (saved.length >= 10) {
+      const missing = DEFAULT_SECTION_ORDER.filter((k) => !saved.includes(k));
+      return [...saved, ...missing];
+    }
+    return [...DEFAULT_SECTION_ORDER];
+  }, [settings.sectionOrder]);
 
   const sectionRenderers: Record<string, () => ReactNode> = {
+    top_ad: () => (
+      <section key="top_ad" aria-label="टॉप विज्ञापन">
+        <TestAdSlot
+          variant="leaderboard"
+          ad={headerAd}
+          fallbackIndex={0}
+          sizeLabel="728×90 · Top Banner"
+          onAction={onOpenAdvertise}
+        />
+      </section>
+    ),
+
     hero_bento: () => (
       <section
         key="hero_bento"
@@ -199,7 +546,7 @@ export function HomePortal({
       >
         {/* Left Featured Slider Card (5 cols) */}
         {activeSlide && (
-          <div className="lg:col-span-5 relative rounded-2xl overflow-hidden shadow-sm bg-[#0D1B3E] min-h-[340px] sm:min-h-[410px] flex flex-col justify-end group">
+          <div className="lg:col-span-5 relative rounded-2xl overflow-hidden shadow-sm bg-[#0D1B3E] min-h-[340px] sm:min-h-[420px] flex flex-col justify-end group">
             <button
               type="button"
               onClick={() => onOpenArticle(activeSlide)}
@@ -225,17 +572,17 @@ export function HomePortal({
                     setSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)
                   }
                   aria-label="पिछली मुख्य खबर"
-                  className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/55 hover:bg-[#D90429] text-white flex items-center justify-center transition-colors"
+                  className="absolute left-2.5 sm:left-3 top-[34%] sm:top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/55 hover:bg-[#D90429] text-white flex items-center justify-center transition-colors"
                 >
-                  <ChevronLeft className="w-5 h-5" />
+                  <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
                   aria-label="अगली मुख्य खबर"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/55 hover:bg-[#D90429] text-white flex items-center justify-center transition-colors"
+                  className="absolute right-2.5 sm:right-3 top-[34%] sm:top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/55 hover:bg-[#D90429] text-white flex items-center justify-center transition-colors"
                 >
-                  <ChevronRight className="w-5 h-5" />
+                  <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
               </>
             )}
@@ -333,7 +680,7 @@ export function HomePortal({
           ))}
         </div>
 
-        {/* Right Crimson-Headed Top News Box (3 cols) */}
+        {/* Right Crimson-Headed Top News Box (3 cols, 6 stories) */}
         <aside className="lg:col-span-3 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-xs flex flex-col">
           <div className="bg-gradient-to-r from-[#D90429] to-[#B80322] text-white px-4 py-3 flex items-center gap-2">
             <TrendingUp className="w-4 h-4" />
@@ -348,12 +695,12 @@ export function HomePortal({
                 key={story.id}
                 type="button"
                 onClick={() => onOpenArticle(story)}
-                className="group w-full text-left py-2.5 flex items-start gap-2.5 focus-visible:outline-none"
+                className="group w-full text-left py-2 flex items-start gap-2.5 focus-visible:outline-none"
               >
                 <span className="w-6 h-6 rounded-full bg-[#D90429] text-white text-[12px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                   {idx + 1}
                 </span>
-                <span className="text-[13.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.4] transition-colors line-clamp-2">
+                <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.38] transition-colors line-clamp-2">
                   {story.title}
                 </span>
               </button>
@@ -365,23 +712,198 @@ export function HomePortal({
 
     category_icons: () => (
       <section key="category_icons" aria-label="त्वरित श्रेणी चयन">
-        <div className="grid grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-5 lg:grid-cols-10 gap-1.5 sm:gap-3">
           {quickCategoryTiles.map((tile) => (
             <button
               key={tile.slug}
               type="button"
               onClick={() => onSelectCategory(tile.slug)}
-              className="group bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-xl py-3 px-2 flex flex-col items-center justify-center gap-1.5 shadow-xs hover:shadow-md hover:border-[#D90429]/50 transition-all"
+              className="group min-w-0 bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-xl py-2.5 sm:py-3 px-1 sm:px-2 flex flex-col items-center justify-center gap-1 sm:gap-1.5 shadow-xs hover:shadow-md hover:border-[#D90429]/50 transition-all"
             >
-              <div className="transform group-hover:-translate-y-0.5 transition-transform">
+              <div className="transform group-hover:-translate-y-0.5 transition-transform [&>svg]:w-6 [&>svg]:h-6 sm:[&>svg]:w-7 sm:[&>svg]:h-7">
                 {tile.icon}
               </div>
-              <span className="text-[12px] sm:text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] whitespace-nowrap">
+              <span className="text-[10.5px] min-[390px]:text-[11.5px] sm:text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] truncate max-w-full">
                 {language === 'hi' ? tile.labelHi : tile.labelEn}
               </span>
             </button>
           ))}
         </div>
+      </section>
+    ),
+
+    latest_feed: () => (
+      <section
+        key="latest_feed"
+        aria-label="ताज़ा खबरें लाइव फीड"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
+      >
+        {/* Left 8 cols: Filterable Latest News Feed */}
+        <div className="lg:col-span-8 min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-700 mb-3.5">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex gap-1" aria-hidden="true">
+                <span className="w-1.5 h-5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
+                <span className="w-1.5 h-5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
+              </span>
+              <h2 className="text-[18px] sm:text-[21px] font-extrabold text-[#0D1B3E] dark:text-white border-b-2 border-[#D90429] pb-0.5">
+                {language === 'hi' ? 'ताज़ा खबरें — लाइव अपडेट' : 'Latest News Feed'}
+              </h2>
+            </div>
+
+            <span className="text-[12px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+              {published.length} कुल प्रकाशित खबरें
+            </span>
+          </div>
+
+          {/* Horizontal Category Filter Strip */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-3 mb-3.5 border-b border-slate-100 dark:border-slate-700/80">
+            {latestFilterTabs.map((tab) => (
+              <button
+                key={tab.slug}
+                type="button"
+                onClick={() => {
+                  setLatestFilter(tab.slug);
+                  setLatestVisibleCount(8);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-[12.5px] font-bold whitespace-nowrap shrink-0 transition-colors ${
+                  latestFilter === tab.slug
+                    ? 'bg-[#D90429] text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* 2-Column Rich News Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {latestItems.map((item) => (
+              <article
+                key={item.id}
+                className="min-w-0 rounded-xl border border-slate-100 dark:border-slate-700/80 p-2.5 hover:border-[#D90429]/40 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-all"
+              >
+                <button
+                  type="button"
+                  onClick={() => onOpenArticle(item)}
+                  className="group w-full text-left flex items-start gap-3 focus-visible:outline-none"
+                >
+                  <div className="w-[106px] sm:w-[116px] h-[84px] rounded-lg overflow-hidden shrink-0">
+                    <NewsImage
+                      src={item.imageUrl}
+                      alt={item.title}
+                      aspectClass="w-full h-full"
+                      className="w-full h-full"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`inline-block px-1.5 py-0.5 rounded text-[10.5px] font-bold ${getCategoryBadgeColor(
+                          item.category
+                        )}`}
+                      >
+                        {getCategoryName(item.category, categories, language)}
+                      </span>
+                      <span className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                        {item.location}
+                      </span>
+                    </div>
+                    <h3 className="text-[14px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-1 line-clamp-2 transition-colors">
+                      {item.title}
+                    </h3>
+                    <div className="flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {formatRelativeTime(item.publishedAt, language)}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Eye className="w-3 h-3" />
+                        {formatViews(item.views, language)}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              </article>
+            ))}
+          </div>
+
+          {/* Expand More Latest News Button */}
+          {latestVisibleCount < latestPool.length && (
+            <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-700/80 flex justify-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setLatestVisibleCount((prev) =>
+                    Math.min(prev + 8, latestPool.length)
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[13px] font-bold transition-colors shadow-xs"
+              >
+                <span>
+                  {language === 'hi'
+                    ? `और ताज़ा खबरें देखें (${latestPool.length - latestVisibleCount} शेष)`
+                    : `Load More News (${latestPool.length - latestVisibleCount} left)`}
+                </span>
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right 4 cols: 300x250 Sidebar Test Ad + Most Read Top 6 */}
+        <aside className="lg:col-span-4 min-w-0 space-y-5">
+          <TestAdSlot
+            variant="rectangle"
+            ad={sidebarAd}
+            fallbackIndex={1}
+            sizeLabel="300×250 · Sidebar MPU"
+            onAction={onOpenAdvertise}
+          />
+
+          <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-xs">
+            <div className="bg-[#0D1B3E] text-white px-4 py-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-[#F87171]" />
+                <h3 className="text-[15.5px] font-extrabold">
+                  {language === 'hi' ? 'सबसे ज्यादा पढ़ी गईं' : 'Most Read'}
+                </h3>
+              </div>
+              <span className="text-[11px] font-semibold text-slate-300">
+                टॉप 6
+              </span>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-700/80 px-4 py-1">
+              {mostRead.map((story, idx) => (
+                <button
+                  key={story.id}
+                  type="button"
+                  onClick={() => onOpenArticle(story)}
+                  className="group w-full text-left py-2.5 flex items-start gap-2.5 focus-visible:outline-none"
+                >
+                  <span className="text-[17px] font-black text-[#D90429]/80 leading-none mt-0.5 w-5 shrink-0 tabular-nums">
+                    {idx + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[13.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block transition-colors">
+                      {story.title}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 inline-flex items-center gap-2 tabular-nums">
+                      <span>{getCategoryName(story.category, categories, language)}</span>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Eye className="w-3 h-3" />
+                        {formatViews(story.views, language)}
+                      </span>
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </aside>
       </section>
     ),
 
@@ -391,32 +913,34 @@ export function HomePortal({
         aria-label="छत्तीसगढ़ की खबरें और वीडियो न्यूज़"
         className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch"
       >
-        {/* Left 8 cols: छत्तीसगढ़ की खबरें (Exact Match to Mockup!) */}
-        <div className="lg:col-span-8 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700 mb-4">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex gap-1" aria-hidden="true">
-                <span className="w-1.5 h-5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
-                <span className="w-1.5 h-5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
-              </span>
-              <h2 className="text-[19px] sm:text-[21px] font-extrabold text-[#0D1B3E] dark:text-white border-b-2 border-[#D90429] pb-0.5">
-                {language === 'hi' ? 'छत्तीसगढ़ की खबरें' : 'Chhattisgarh News'}
-              </h2>
-            </div>
+        {/* Left 8 cols: छत्तीसगढ़ की खबरें (Expanded to 6 stories!) */}
+        <div className="lg:col-span-8 min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs flex flex-col">
+          <SectionHeading
+            title={language === 'hi' ? 'छत्तीसगढ़ की खबरें (33 जिले)' : 'Chhattisgarh News (33 Districts)'}
+            actionLabel={language === 'hi' ? 'सभी 33 जिले' : 'All 33 Districts'}
+            onAction={() => onSelectCategory('chhattisgarh')}
+          />
 
-            <button
-              type="button"
-              onClick={() => onSelectCategory('chhattisgarh')}
-              className="inline-flex items-center gap-1 text-[13.5px] font-bold text-[#D90429] hover:underline whitespace-nowrap"
-            >
-              <span>{language === 'hi' ? 'और देखें' : 'View More'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+          {/* Horizontal Quick Access Strip for all 33 Chhattisgarh Districts */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-3 mb-3 border-b border-slate-100 dark:border-slate-700/80">
+            {(categories.find((c) => c.slug === 'chhattisgarh')?.subcategories || []).map(
+              (dist) => (
+                <button
+                  key={dist}
+                  type="button"
+                  onClick={() => onSelectCategory('chhattisgarh', dist)}
+                  className="px-2.5 py-1 rounded-lg bg-[#F4F6FA] dark:bg-slate-800 hover:bg-[#D90429] text-[#0D1B3E] dark:text-slate-200 hover:text-white text-[12px] font-bold whitespace-nowrap transition-colors shrink-0"
+                >
+                  {dist}
+                </button>
+              )
+            )}
           </div>
 
+          {/* Top 3 Photo Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {cgCards.map((card) => (
-              <article key={card.id} className="flex flex-col">
+            {cgCards.slice(0, 3).map((card) => (
+              <article key={card.id} className="flex flex-col min-w-0">
                 <button
                   type="button"
                   onClick={() => onOpenArticle(card)}
@@ -451,16 +975,47 @@ export function HomePortal({
               </article>
             ))}
           </div>
+
+          {/* Bottom 3 Compact District Cards */}
+          {cgCards.length > 3 && (
+            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-700/80 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              {cgCards.slice(3, 6).map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  onClick={() => onOpenArticle(card)}
+                  className="group text-left flex items-start gap-2.5 p-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 hover:bg-red-50/60 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none"
+                >
+                  <div className="w-20 h-16 rounded-lg overflow-hidden shrink-0">
+                    <NewsImage
+                      src={card.imageUrl}
+                      alt={card.title}
+                      aspectClass="w-full h-full"
+                      className="w-full h-full"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[10.5px] font-bold text-[#D90429] block truncate">
+                      {card.subcategory || card.location}
+                    </span>
+                    <h4 className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 mt-0.5">
+                      {card.title}
+                    </h4>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Right 4 cols: वीडियो न्यूज़ (Exact Match to Mockup!) */}
-        <div className="lg:col-span-4 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs flex flex-col">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700 mb-4">
+        {/* Right 4 cols: वीडियो न्यूज़ (Lead Video + 3 Quick Video/Special Items) */}
+        <div className="lg:col-span-4 min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs flex flex-col">
+          <div className="flex items-center justify-between pb-2.5 border-b border-slate-200 dark:border-slate-700 mb-4">
             <div className="flex items-center gap-2">
               <span className="w-6 h-5 rounded bg-[#D90429] text-white inline-flex items-center justify-center">
                 <Play className="w-3 h-3 fill-current" />
               </span>
-              <h2 className="text-[19px] sm:text-[21px] font-extrabold text-[#0D1B3E] dark:text-white border-b-2 border-[#D90429] pb-0.5">
+              <h2 className="text-[18px] sm:text-[20px] font-extrabold text-[#0D1B3E] dark:text-white border-b-2 border-[#D90429] pb-0.5">
                 {language === 'hi' ? 'वीडियो न्यूज़' : 'Video News'}
               </h2>
             </div>
@@ -478,34 +1033,244 @@ export function HomePortal({
             <button
               type="button"
               onClick={() => onPlayVideo(videoHighlight)}
-              className="group text-left flex-1 flex flex-col focus-visible:outline-none"
+              className="group text-left flex flex-col focus-visible:outline-none"
             >
               <div className="relative rounded-xl overflow-hidden">
                 <NewsImage
                   src={videoHighlight.imageUrl}
                   alt={videoHighlight.title}
-                  aspectClass="aspect-[16/10]"
+                  aspectClass="aspect-[16/9]"
                 />
                 <div className="absolute inset-0 bg-black/25 group-hover:bg-black/35 transition-colors flex items-center justify-center">
-                  <span className="w-14 h-14 rounded-full bg-[#D90429]/95 group-hover:scale-105 text-white flex items-center justify-center shadow-lg transition-transform ring-4 ring-white/40">
-                    <Play className="w-6 h-6 fill-current ml-0.5" />
+                  <span className="w-13 h-13 rounded-full bg-[#D90429]/95 group-hover:scale-105 text-white flex items-center justify-center shadow-lg transition-transform ring-4 ring-white/40">
+                    <Play className="w-5 h-5 fill-current ml-0.5" />
                   </span>
                 </div>
-                <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/80 text-white text-[11.5px] font-bold tabular-nums">
+                <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/80 text-white text-[11px] font-bold tabular-nums">
                   {videoHighlight.videoDuration || '04:36'}
                 </span>
               </div>
 
-              <h3 className="text-[16.5px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-[1.38] mt-3 transition-colors">
+              <h3 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-[1.35] mt-2.5 line-clamp-2 transition-colors">
                 {videoHighlight.title}
               </h3>
-
-              <p className="text-[13px] text-slate-600 dark:text-slate-300 mt-1.5 line-clamp-2">
-                {videoHighlight.summary}
-              </p>
             </button>
           )}
+
+          {extraVideos.length > 0 && (
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1 flex flex-col justify-between">
+              {extraVideos.map((vid) => (
+                <button
+                  key={vid.id}
+                  type="button"
+                  onClick={() =>
+                    vid.isVideo || vid.videoUrl
+                      ? onPlayVideo(vid)
+                      : onOpenArticle(vid)
+                  }
+                  className="group w-full text-left py-2 first:pt-0 last:pb-0 flex items-center gap-2.5 focus-visible:outline-none"
+                >
+                  <div className="relative w-20 h-14 rounded-lg overflow-hidden shrink-0">
+                    <NewsImage
+                      src={vid.imageUrl}
+                      alt={vid.title}
+                      aspectClass="w-full h-full"
+                      className="w-full h-full"
+                    />
+                    <span className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                      <Play className="w-3.5 h-3.5 text-white fill-current" />
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block">
+                      {vid.title}
+                    </span>
+                    <span className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 block tabular-nums">
+                      {vid.videoDuration || `${vid.readMinutes} मिनट`} ·{' '}
+                      {formatRelativeTime(vid.publishedAt, language)}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
+      </section>
+    ),
+
+    ad_banner: () => (
+      <section key="ad_banner" aria-label="विज्ञापन बैनर">
+        <TestAdSlot
+          variant="billboard"
+          ad={homepageAd}
+          fallbackIndex={2}
+          sizeLabel="970×90 · Billboard Display"
+          onAction={onOpenAdvertise}
+        />
+      </section>
+    ),
+
+    desh_rajneeti: () => (
+      <section
+        key="desh_rajneeti"
+        aria-label="देश और राजनीति समाचार"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch"
+      >
+        <CategorySpotlightColumn
+          title={language === 'hi' ? 'देश की प्रमुख खबरें' : 'National News'}
+          slug="desh"
+          items={deshStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+        <CategorySpotlightColumn
+          title={language === 'hi' ? 'राजनीति एवं संसद' : 'Politics & Parliament'}
+          slug="rajneeti"
+          items={rajneetiStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+      </section>
+    ),
+
+    duniya_business: () => (
+      <section
+        key="duniya_business"
+        aria-label="दुनिया और बिजनेस समाचार"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch"
+      >
+        <CategorySpotlightColumn
+          title={language === 'hi' ? 'दुनिया — अंतरराष्ट्रीय समाचार' : 'World News'}
+          slug="duniya"
+          items={duniyaStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+        <CategorySpotlightColumn
+          title={language === 'hi' ? 'बिजनेस व शेयर बाजार' : 'Business & Markets'}
+          slug="business"
+          items={businessStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+      </section>
+    ),
+
+    mid_ad: () => (
+      <section key="mid_ad" aria-label="इन-फीड विज्ञापन">
+        <TestAdSlot
+          variant="leaderboard"
+          fallbackIndex={3}
+          sizeLabel="728×90 · Mid-Feed Display"
+          onAction={onOpenAdvertise}
+        />
+      </section>
+    ),
+
+    khel_manoranjan: () => (
+      <section
+        key="khel_manoranjan"
+        aria-label="खेल और मनोरंजन समाचार"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch"
+      >
+        <CategorySpotlightColumn
+          title={language === 'hi' ? 'खेल जगत — क्रिकेट व IPL' : 'Sports & Cricket'}
+          slug="khel"
+          items={khelStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+        <CategorySpotlightColumn
+          title={language === 'hi' ? 'मनोरंजन — बॉलीवुड व OTT' : 'Entertainment'}
+          slug="manoranjan"
+          items={manoranjanStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+      </section>
+    ),
+
+    tech_edu_jobs: () => (
+      <section
+        key="tech_edu_jobs"
+        aria-label="टेक्नोलॉजी, शिक्षा और सरकारी नौकरी"
+        className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch"
+      >
+        <CompactCategoryColumn
+          title={language === 'hi' ? 'टेक्नोलॉजी व AI' : 'Technology & AI'}
+          slug="technology"
+          items={techStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+        <CompactCategoryColumn
+          title={language === 'hi' ? 'शिक्षा व करियर' : 'Education'}
+          slug="shiksha"
+          items={shikshaStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+        <CompactCategoryColumn
+          title={language === 'hi' ? 'सरकारी नौकरी (CGPSC/रेलवे)' : 'Govt Jobs'}
+          slug="sarkari-naukri"
+          items={jobsStories}
+          language={language}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+      </section>
+    ),
+
+    lifestyle_more: () => (
+      <section
+        key="lifestyle_more"
+        aria-label="लाइफस्टाइल, ऑटोमोबाइल, धर्म और वायरल"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch"
+      >
+        <CompactCategoryColumn
+          title={language === 'hi' ? 'लाइफस्टाइल व हेल्थ' : 'Lifestyle'}
+          slug="lifestyle"
+          items={lifestyleStories}
+          language={language}
+          maxSubItems={2}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+        <CompactCategoryColumn
+          title={language === 'hi' ? 'ऑटोमोबाइल व EV' : 'Automobile'}
+          slug="automobile"
+          items={autoStories}
+          language={language}
+          maxSubItems={2}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+        <CompactCategoryColumn
+          title={language === 'hi' ? 'धर्म व ज्योतिष' : 'Religion'}
+          slug="dharma"
+          items={dharmaStories}
+          language={language}
+          maxSubItems={2}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
+        <CompactCategoryColumn
+          title={language === 'hi' ? 'वायरल व ट्रेंडिंग' : 'Viral'}
+          slug="viral"
+          items={viralStories}
+          language={language}
+          maxSubItems={2}
+          onOpenArticle={onOpenArticle}
+          onSelectCategory={onSelectCategory}
+        />
       </section>
     ),
 
@@ -515,17 +1280,19 @@ export function HomePortal({
         aria-label="संपादक की पसंद और फैक्ट चेक"
         className="grid grid-cols-1 lg:grid-cols-12 gap-5"
       >
-        <div className="lg:col-span-8 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700 mb-4">
-            <h2 className="text-[19px] font-extrabold text-[#0D1B3E] dark:text-white">
-              {language === 'hi' ? 'संपादक की पसंद एवं ताज़ा खबरें' : "Editor's Picks & Latest"}
+        <div className="lg:col-span-8 min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-700 mb-4">
+            <h2 className="text-[18px] sm:text-[19px] font-extrabold text-[#0D1B3E] dark:text-white">
+              {language === 'hi'
+                ? 'संपादक की पसंद, एक्सप्लेनर एवं विशेष रिपोर्ट्स'
+                : "Editor's Picks, Explainers & Special Reports"}
             </h2>
             <button
               type="button"
-              onClick={() => onSelectCategory('sarkari-naukri')}
-              className="text-[13px] font-bold text-[#D90429] hover:underline"
+              onClick={() => onSelectCategory('explainer')}
+              className="text-[12.5px] sm:text-[13px] font-bold text-[#D90429] hover:underline"
             >
-              सरकारी नौकरी (CGPSC / Vyapam) →
+              सभी एक्सप्लेनर व विश्लेषण →
             </button>
           </div>
 
@@ -562,12 +1329,12 @@ export function HomePortal({
         </div>
 
         {/* Fact Check Desk */}
-        <div className="lg:col-span-4 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+        <div className="lg:col-span-4 min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700 mb-4">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-[#D90429]" />
-                <h2 className="text-[19px] font-extrabold text-[#0D1B3E] dark:text-white">
+                <h2 className="text-[18px] sm:text-[19px] font-extrabold text-[#0D1B3E] dark:text-white">
                   फैक्ट चेक डेस्क
                 </h2>
               </div>
@@ -593,7 +1360,7 @@ export function HomePortal({
                       निष्कर्ष: {fc.factCheckVerdict}
                     </span>
                   )}
-                  <h3 className="text-[14.5px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug">
+                  <h3 className="text-[14px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug line-clamp-2">
                     {fc.title}
                   </h3>
                   <p className="text-[12px] text-slate-600 dark:text-slate-300 mt-1 line-clamp-2">
@@ -615,33 +1382,17 @@ export function HomePortal({
       </section>
     ),
 
-    ad_banner: () =>
-      homepageAd ? (
-        <section key="ad_banner" aria-label="विज्ञापन">
-          <div className="bg-gradient-to-r from-[#0D1B3E] via-[#172B5E] to-[#0D1B3E] text-white rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
-            <div>
-              <span className="text-[11px] font-semibold tracking-wider uppercase text-amber-300">
-                प्रायोजित · {homepageAd.advertiser}
-              </span>
-              <h3 className="text-[17px] sm:text-[19px] font-extrabold mt-1">
-                {homepageAd.headline}
-              </h3>
-              {homepageAd.subtext && (
-                <p className="text-[13px] text-slate-300 mt-1">
-                  {homepageAd.subtext}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={onOpenCitizen}
-              className="px-5 py-2.5 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors"
-            >
-              संपर्क करें
-            </button>
-          </div>
-        </section>
-      ) : null,
+    footer_ad: () => (
+      <section key="footer_ad" aria-label="प्री-फ़ुटर विज्ञापन">
+        <TestAdSlot
+          variant="leaderboard"
+          ad={footerAd}
+          fallbackIndex={4}
+          sizeLabel="728×90 · Footer Banner"
+          onAction={onOpenAdvertise}
+        />
+      </section>
+    ),
 
     citizen_newsletter: () => (
       <section
@@ -649,13 +1400,13 @@ export function HomePortal({
         className="grid grid-cols-1 md:grid-cols-2 gap-5"
       >
         {/* Citizen Journalism */}
-        <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-5 flex items-center justify-between gap-4 shadow-xs">
-          <div>
+        <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+          <div className="min-w-0">
             <div className="inline-flex items-center gap-1.5 text-[#D90429] text-[12px] font-bold">
               <Megaphone className="w-4 h-4" />
               <span>नागरिक पत्रकारिता</span>
             </div>
-            <h3 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white mt-1">
+            <h3 className="text-[17px] sm:text-[18px] font-extrabold text-[#0D1B3E] dark:text-white mt-1">
               अपने क्षेत्र की समस्या या खबर हमें भेजें
             </h3>
             <p className="text-[13px] text-slate-600 dark:text-slate-300 mt-1">
@@ -665,19 +1416,19 @@ export function HomePortal({
           <button
             type="button"
             onClick={onOpenCitizen}
-            className="px-4 py-2.5 rounded-xl bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors"
+            className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors"
           >
             खबर भेजें
           </button>
         </div>
 
         {/* Newsletter */}
-        <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-xs">
+        <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs">
           <div className="inline-flex items-center gap-1.5 text-[#0D1B3E] dark:text-sky-300 text-[12px] font-bold">
             <Mail className="w-4 h-4 text-[#D90429]" />
             <span>दैनिक न्यूज़लेटर</span>
           </div>
-          <h3 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white mt-1">
+          <h3 className="text-[17px] sm:text-[18px] font-extrabold text-[#0D1B3E] dark:text-white mt-1">
             सुबह की टॉप 10 खबरें सीधे अपने ईमेल पर पाएं
           </h3>
           <form
@@ -697,11 +1448,11 @@ export function HomePortal({
               value={newsletterEmail}
               onChange={(e) => setNewsletterEmail(e.target.value)}
               placeholder="अपना ईमेल पता लिखें..."
-              className="flex-1 h-10 px-3.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white focus:outline-none focus:border-[#0D1B3E]"
+              className="flex-1 min-w-0 w-full h-10 px-3 sm:px-3.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white focus:outline-none focus:border-[#0D1B3E]"
             />
             <button
               type="submit"
-              className="h-10 px-4 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] font-bold whitespace-nowrap transition-colors"
+              className="h-10 px-3.5 sm:px-4 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors"
             >
               सब्सक्राइब करें
             </button>
@@ -717,8 +1468,8 @@ export function HomePortal({
   };
 
   return (
-    <div className="max-w-[1280px] mx-auto px-3 sm:px-5 py-4 space-y-5 pb-20 md:pb-12">
-      {order
+    <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 py-4 space-y-5 pb-20 md:pb-12">
+      {effectiveOrder
         .filter((key) => !hidden.has(key) && sectionRenderers[key])
         .map((key) => sectionRenderers[key]())}
     </div>

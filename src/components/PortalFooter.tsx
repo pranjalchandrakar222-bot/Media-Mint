@@ -3,12 +3,22 @@ import { CG_DISTRICTS } from '../data/seedCatalog';
 import type { SiteSettings } from '../types/cms';
 import { MediaMintLogo } from './MediaMintLogo';
 
+export type InfoPageType =
+  | 'about'
+  | 'advertise'
+  | 'contact'
+  | 'privacy'
+  | 'disclaimer'
+  | 'terms'
+  | 'editorial';
+
 interface PortalFooterProps {
   settings: SiteSettings;
   onNavigateHome: () => void;
   onSelectCategory: (slug: string, sub?: string) => void;
   onOpenAdmin: () => void;
   onOpenCitizen: () => void;
+  onOpenInfoPage: (page: InfoPageType) => void;
 }
 
 export function PortalFooter({
@@ -17,11 +27,12 @@ export function PortalFooter({
   onSelectCategory,
   onOpenAdmin,
   onOpenCitizen,
+  onOpenInfoPage,
 }: PortalFooterProps) {
   return (
-    <footer className="bg-[#0D1B3E] text-slate-300 mt-10 pb-16 md:pb-0">
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-5 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-        <div>
+    <footer className="w-full overflow-x-clip bg-[#0D1B3E] text-slate-300 mt-10 pb-16 md:pb-0">
+      <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-5 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+        <div className="min-w-0">
           <MediaMintLogo
             compact
             inverted
@@ -31,7 +42,7 @@ export function PortalFooter({
           <p className="text-[13px] text-slate-300/90 leading-relaxed mt-3.5">
             MediaMintNews छत्तीसगढ़, देश और दुनिया की निष्पक्ष, तेज़ और प्रमाणिक हिंदी पत्रकारिता के लिए समर्पित डिजिटल न्यूज़ पोर्टल है।
           </p>
-          <p className="text-[12.5px] text-slate-400 mt-3">
+          <p className="text-[12.5px] text-slate-400 mt-3 break-words">
             संपर्क: {settings.contactEmail} · {settings.contactPhone}
           </p>
         </div>
@@ -48,8 +59,12 @@ export function PortalFooter({
               ['rajneeti', 'राजनीति'],
               ['business', 'बिजनेस'],
               ['khel', 'खेल'],
+              ['manoranjan', 'मनोरंजन'],
               ['technology', 'टेक्नोलॉजी'],
+              ['shiksha', 'शिक्षा'],
               ['sarkari-naukri', 'सरकारी नौकरी'],
+              ['automobile', 'ऑटोमोबाइल'],
+              ['lifestyle', 'लाइफस्टाइल'],
             ].map(([slug, label]) => (
               <button
                 key={slug}
@@ -65,33 +80,68 @@ export function PortalFooter({
 
         <div>
           <h3 className="text-[15px] font-extrabold text-white mb-3 border-b border-white/15 pb-1.5">
-            छत्तीसगढ़ जिले
+            प्रमुख छत्तीसगढ़ जिले
           </h3>
           <div className="grid grid-cols-2 gap-y-2 gap-x-3 text-[13px]">
-            {CG_DISTRICTS.map((dist) => (
+            {CG_DISTRICTS.slice(0, 12).map((dist) => (
               <button
                 key={dist}
                 type="button"
                 onClick={() => onSelectCategory('chhattisgarh', dist)}
-                className="text-left hover:text-white transition-colors"
+                className="text-left hover:text-white transition-colors truncate"
               >
                 {dist}
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => onSelectCategory('chhattisgarh')}
+            className="mt-3 text-[12.5px] font-bold text-amber-300 hover:text-white transition-colors"
+          >
+            सभी {CG_DISTRICTS.length} जिलों की खबरें →
+          </button>
         </div>
 
         <div>
           <h3 className="text-[15px] font-extrabold text-white mb-3 border-b border-white/15 pb-1.5">
-            संस्थान एवं प्रबंधन
+            संस्थान, नीतियाँ एवं प्रबंधन
           </h3>
           <div className="flex flex-col gap-2 text-[13px]">
             <button
               type="button"
-              onClick={() => onSelectCategory('fact-check')}
+              onClick={() => onOpenInfoPage('about')}
               className="text-left hover:text-white"
             >
-              फैक्ट चेक नीति
+              हमारे बारे में (About Us)
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('editorial')}
+              className="text-left hover:text-white"
+            >
+              संपादकीय एवं फैक्ट-चेक नीति
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('privacy')}
+              className="text-left hover:text-white"
+            >
+              गोपनीयता नीति (Privacy Policy)
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('disclaimer')}
+              className="text-left hover:text-white"
+            >
+              अस्वीकरण (Disclaimer)
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('terms')}
+              className="text-left hover:text-white"
+            >
+              नियम एवं शर्तें (Terms of Use)
             </button>
             <button
               type="button"
@@ -99,13 +149,6 @@ export function PortalFooter({
               className="text-left hover:text-white"
             >
               नागरिक पत्रकारिता (खबर भेजें)
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectCategory('video')}
-              className="text-left hover:text-white"
-            >
-              वीडियो न्यूज़ और स्पेशल रिपोर्ट्स
             </button>
             <button
               type="button"
@@ -119,10 +162,60 @@ export function PortalFooter({
         </div>
       </div>
 
+      {/* Full 33 Chhattisgarh Districts Quick Strip */}
+      <div className="border-t border-white/10 bg-[#0A1430]/70">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-5 py-4">
+          <p className="text-[12px] font-extrabold text-slate-200 mb-2">
+            छत्तीसगढ़ के सभी {CG_DISTRICTS.length} जिले (District News):
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {CG_DISTRICTS.map((dist) => (
+              <button
+                key={dist}
+                type="button"
+                onClick={() => onSelectCategory('chhattisgarh', dist)}
+                className="px-2.5 py-1 rounded-md bg-white/8 hover:bg-[#D90429] text-[11.5px] font-medium text-slate-200 hover:text-white transition-colors"
+              >
+                {dist}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       <div className="border-t border-white/10">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-5 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] text-slate-400">
           <span>© 2026 MediaMintNews — हर खबर, एक नई नज़र। सर्वाधिकार सुरक्षित।</span>
-          <span>महासमुंद · रायपुर · बिलासपुर · दुर्ग · बस्तर</span>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('privacy')}
+              className="hover:text-white transition-colors"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('disclaimer')}
+              className="hover:text-white transition-colors"
+            >
+              Disclaimer
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('terms')}
+              className="hover:text-white transition-colors"
+            >
+              Terms
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('contact')}
+              className="hover:text-white transition-colors"
+            >
+              Contact Us
+            </button>
+          </div>
         </div>
       </div>
     </footer>

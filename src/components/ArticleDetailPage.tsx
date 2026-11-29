@@ -34,6 +34,7 @@ import {
   isSafeHttpUrl,
 } from '../utils/formatters';
 import { NewsImage } from './NewsImage';
+import { TestAdSlot } from './TestAdSlot';
 
 interface ArticleDetailPageProps {
   article: Article;
@@ -50,6 +51,7 @@ interface ArticleDetailPageProps {
   onToggleBookmark: (articleId: string) => void;
   onPostComment: (articleId: string, body: string) => Promise<void>;
   onOpenCorrection: (article: Article) => void;
+  onOpenAdvertise: () => void;
   onRequestLogin: () => void;
 }
 
@@ -68,6 +70,7 @@ export function ArticleDetailPage({
   onToggleBookmark,
   onPostComment,
   onOpenCorrection,
+  onOpenAdvertise,
   onRequestLogin,
 }: ArticleDetailPageProps) {
   const [fontScale, setFontScale] = useState<'sm' | 'md' | 'lg'>('md');
@@ -104,7 +107,9 @@ export function ArticleDetailPage({
   const articleComments = comments.filter(
     (c) => c.articleId === article.id && c.status === 'approved'
   );
+  const headerAd = ads.find((ad) => ad.active && ad.slot === 'header');
   const sidebarAd = ads.find((ad) => ad.active && ad.slot === 'sidebar');
+  const inArticleAd = ads.find((ad) => ad.active && ad.slot === 'in-article');
 
   const handleToggleSpeech = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -163,7 +168,18 @@ export function ArticleDetailPage({
       : 'text-[16.5px] leading-[1.86]';
 
   return (
-    <div className="max-w-[1280px] mx-auto px-3 sm:px-5 py-5 pb-20 md:pb-14">
+    <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 py-4 sm:py-5 pb-20 md:pb-14">
+      {/* Top Article Leaderboard Test Ad */}
+      <div className="mb-4">
+        <TestAdSlot
+          variant="leaderboard"
+          ad={headerAd}
+          fallbackIndex={0}
+          sizeLabel="728×90 · Article Top"
+          onAction={onOpenAdvertise}
+        />
+      </div>
+
       {/* Breadcrumb Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4 text-[13px] text-slate-600 dark:text-slate-400">
         <div className="flex items-center gap-2 flex-wrap">
@@ -204,9 +220,9 @@ export function ArticleDetailPage({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         {/* Main Article Column (8 cols) */}
-        <article className="lg:col-span-8 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-5 sm:p-8 shadow-xs">
+        <article className="lg:col-span-8 min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-8 shadow-xs break-words">
           {/* Category & Fact-Check Badge */}
           <div className="flex flex-wrap items-center gap-2">
             <span
@@ -373,7 +389,16 @@ export function ArticleDetailPage({
                 <NewsImage
                   src={article.imageUrl}
                   alt={article.title}
-                  aspectClass="aspect-[16/9]"
+                  aspectClass={
+                    article.imageUrl.startsWith('/assets/aistudio/')
+                      ? 'aspect-[4/3] sm:aspect-[16/10] max-h-[540px]'
+                      : 'aspect-[16/9]'
+                  }
+                  fit={
+                    article.imageUrl.startsWith('/assets/aistudio/')
+                      ? 'contain'
+                      : 'cover'
+                  }
                   priority
                 />
               </div>
@@ -403,43 +428,45 @@ export function ArticleDetailPage({
             </div>
           )}
 
-          {/* 10-12. Formatted Detailed Article Body (H2, H3, Quote, Paragraphs) */}
-          <div className="mt-7 space-y-5 text-[#1F2937] dark:text-slate-200 max-w-[70ch]">
+          {/* 10-12. Formatted Detailed Article Body (H2, H3, Quote, Paragraphs + In-Article Test Ad) */}
+          <div className="mt-7 space-y-5 text-[#1F2937] dark:text-slate-200 w-full max-w-[70ch] break-words">
             {(article.content || [article.summary]).map((block, i) => {
+              let node;
               if (block.startsWith('## ')) {
-                return (
-                  <h2
-                    key={i}
-                    className="text-[20px] sm:text-[23px] font-extrabold text-[#0D1B3E] dark:text-white pt-2"
-                  >
+                node = (
+                  <h2 className="text-[20px] sm:text-[23px] font-extrabold text-[#0D1B3E] dark:text-white pt-2">
                     {block.replace(/^##\s*/, '')}
                   </h2>
                 );
-              }
-              if (block.startsWith('### ')) {
-                return (
-                  <h3
-                    key={i}
-                    className="text-[18px] font-bold text-[#0D1B3E] dark:text-slate-100 pt-1"
-                  >
+              } else if (block.startsWith('### ')) {
+                node = (
+                  <h3 className="text-[18px] font-bold text-[#0D1B3E] dark:text-slate-100 pt-1">
                     {block.replace(/^###\s*/, '')}
                   </h3>
                 );
-              }
-              if (block.startsWith('> ')) {
-                return (
-                  <blockquote
-                    key={i}
-                    className="my-5 py-4 px-5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[18px] font-serif italic text-[#0D1B3E] dark:text-slate-100"
-                  >
+              } else if (block.startsWith('> ')) {
+                node = (
+                  <blockquote className="my-5 py-4 px-5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-[18px] font-serif italic text-[#0D1B3E] dark:text-slate-100">
                     “{block.replace(/^>\s*/, '')}”
                   </blockquote>
                 );
+              } else {
+                node = <p className={bodySizeClass}>{block}</p>;
               }
+
               return (
-                <p key={i} className={bodySizeClass}>
-                  {block}
-                </p>
+                <div key={i}>
+                  {node}
+                  {i === 1 && (
+                    <TestAdSlot
+                      variant="in-article"
+                      ad={inArticleAd}
+                      fallbackIndex={2}
+                      sizeLabel="In-Article Fluid"
+                      onAction={onOpenAdvertise}
+                    />
+                  )}
+                </div>
               );
             })}
           </div>
@@ -593,7 +620,7 @@ export function ArticleDetailPage({
         </article>
 
         {/* Right Sidebar (4 cols): Trending, Related & Ad */}
-        <aside className="lg:col-span-4 space-y-5 no-print">
+        <aside className="lg:col-span-4 min-w-0 space-y-5 no-print">
           {/* Trending Top 5 */}
           <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-xs">
             <div className="bg-[#D90429] text-white px-4 py-3 flex items-center gap-2">
@@ -619,22 +646,14 @@ export function ArticleDetailPage({
             </div>
           </div>
 
-          {/* Managed Sidebar Ad */}
-          {sidebarAd && (
-            <div className="bg-gradient-to-br from-[#0D1B3E] to-[#1E3A8A] text-white rounded-2xl p-5 shadow-xs">
-              <span className="text-[10.5px] uppercase tracking-wider text-amber-300 font-bold">
-                विज्ञापन · {sidebarAd.advertiser}
-              </span>
-              <h3 className="text-[16px] font-extrabold mt-1.5 leading-snug">
-                {sidebarAd.headline}
-              </h3>
-              {sidebarAd.subtext && (
-                <p className="text-[12.5px] text-slate-200 mt-1.5">
-                  {sidebarAd.subtext}
-                </p>
-              )}
-            </div>
-          )}
+          {/* Managed Sidebar Test Ad (300x250 MPU) */}
+          <TestAdSlot
+            variant="rectangle"
+            ad={sidebarAd}
+            fallbackIndex={1}
+            sizeLabel="300×250 · Sidebar MPU"
+            onAction={onOpenAdvertise}
+          />
 
           {/* Related News */}
           {related.length > 0 && (

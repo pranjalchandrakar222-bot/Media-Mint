@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bookmark,
   Calendar,
@@ -6,7 +6,7 @@ import {
   Play,
   Search,
 } from 'lucide-react';
-import type { Article, Category, LanguageMode } from '../types/cms';
+import type { Advertisement, Article, Category, LanguageMode } from '../types/cms';
 import {
   formatArticleDateShort,
   formatViews,
@@ -14,6 +14,7 @@ import {
   getCategoryName,
 } from '../utils/formatters';
 import { NewsImage } from './NewsImage';
+import { TestAdSlot } from './TestAdSlot';
 
 interface CategoryArchivePageProps {
   mode: 'category' | 'video' | 'search' | 'bookmarks';
@@ -22,15 +23,17 @@ interface CategoryArchivePageProps {
   searchQuery?: string;
   articles: Article[];
   categories: Category[];
+  ads?: Advertisement[];
   bookmarks: string[];
   language: LanguageMode;
   onOpenArticle: (article: Article) => void;
   onPlayVideo: (article: Article) => void;
   onSelectCategory: (slug: string, sub?: string) => void;
   onSearchChange: (q: string) => void;
+  onOpenAdvertise?: () => void;
 }
 
-const PAGE_SIZE = 9;
+const PAGE_SIZE = 12;
 
 export function CategoryArchivePage({
   mode,
@@ -39,15 +42,21 @@ export function CategoryArchivePage({
   searchQuery = '',
   articles,
   categories,
+  ads = [],
   bookmarks,
   language,
   onOpenArticle,
   onPlayVideo,
   onSelectCategory,
   onSearchChange,
+  onOpenAdvertise,
 }: CategoryArchivePageProps) {
   const [filterCat, setFilterCat] = useState<string>('all');
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [mode, categorySlug, subcategory]);
 
   const published = articles.filter((a) => a.status === 'published');
   const currentCatObj = categories.find((c) => c.slug === categorySlug);
@@ -105,8 +114,8 @@ export function CategoryArchivePage({
   const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
-    <div className="max-w-[1280px] mx-auto px-3 sm:px-5 py-5 pb-20 md:pb-14">
-      <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-5 shadow-xs mb-6">
+    <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 py-4 sm:py-5 pb-20 md:pb-14">
+      <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs mb-5 sm:mb-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -124,8 +133,8 @@ export function CategoryArchivePage({
           </div>
 
           {mode === 'search' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full md:w-auto">
+              <div className="relative flex-1 sm:flex-initial">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="search"
@@ -135,7 +144,7 @@ export function CategoryArchivePage({
                     setPage(1);
                   }}
                   placeholder="शीर्षक, लेखक, शहर खोजें..."
-                  className="h-10 pl-9 pr-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white focus:outline-none focus:border-[#0D1B3E]"
+                  className="w-full sm:w-64 h-10 pl-9 pr-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white focus:outline-none focus:border-[#0D1B3E]"
                 />
               </div>
               <select
@@ -144,7 +153,7 @@ export function CategoryArchivePage({
                   setFilterCat(e.target.value);
                   setPage(1);
                 }}
-                className="h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] font-semibold dark:text-white"
+                className="w-full sm:w-auto h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] font-semibold dark:text-white"
               >
                 <option value="all">सभी श्रेणियाँ</option>
                 {categories.map((c) => (
@@ -157,38 +166,55 @@ export function CategoryArchivePage({
           )}
         </div>
 
-        {/* Subcategory Pills (e.g. Chhattisgarh Districts!) */}
+        {/* Subcategory Pills (including all 33 Chhattisgarh Districts!) */}
         {mode === 'category' &&
           currentCatObj &&
           currentCatObj.subcategories.length > 0 && (
-            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onSelectCategory(categorySlug)}
-                className={`px-3 py-1.5 rounded-lg text-[13px] font-bold transition-colors ${
-                  !subcategory
-                    ? 'bg-[#D90429] text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-200'
-                }`}
-              >
-                सभी
-              </button>
-              {currentCatObj.subcategories.map((sub) => (
+            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700">
+              {categorySlug === 'chhattisgarh' && (
+                <p className="text-[12px] font-extrabold text-slate-500 dark:text-slate-400 mb-2">
+                  छत्तीसगढ़ के सभी {currentCatObj.subcategories.length} जिले — जिला चुनें:
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
-                  key={sub}
                   type="button"
-                  onClick={() => onSelectCategory(categorySlug, sub)}
-                  className={`px-3 py-1.5 rounded-lg text-[13px] font-bold transition-colors ${
-                    subcategory === sub
-                      ? 'bg-[#D90429] text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-200'
+                  onClick={() => onSelectCategory(categorySlug)}
+                  className={`px-3 py-1.5 rounded-lg text-[12.5px] sm:text-[13px] font-bold transition-colors ${
+                    !subcategory
+                      ? 'bg-[#D90429] text-white shadow-xs'
+                      : 'bg-slate-100 dark:bg-slate-800 text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
-                  {sub}
+                  {categorySlug === 'chhattisgarh' ? 'सभी 33 जिले' : 'सभी'}
                 </button>
-              ))}
+                {currentCatObj.subcategories.map((sub) => (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() => onSelectCategory(categorySlug, sub)}
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[12px] sm:text-[12.5px] font-bold transition-colors ${
+                      subcategory === sub
+                        ? 'bg-[#D90429] text-white shadow-xs'
+                        : 'bg-slate-100 dark:bg-slate-800 text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
+      </div>
+
+      <div className="mb-5">
+        <TestAdSlot
+          variant="leaderboard"
+          ad={ads.find((a) => a.active && a.slot === 'header')}
+          fallbackIndex={3}
+          sizeLabel="728×90 · Category Banner"
+          onAction={onOpenAdvertise}
+        />
       </div>
 
       {paged.length === 0 ? (

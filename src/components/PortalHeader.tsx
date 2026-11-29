@@ -84,6 +84,7 @@ export function PortalHeader({
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [districtMenuOpen, setDistrictMenuOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileCgExpanded, setMobileCgExpanded] = useState(true);
 
   const primaryCategories = PRIMARY_NAV_SLUGS.map((slug) =>
     categories.find((c) => c.slug === slug)
@@ -94,13 +95,13 @@ export function PortalHeader({
   );
 
   return (
-    <header className="sticky top-0 z-40 bg-white dark:bg-[#0F172A] shadow-xs transition-colors">
+    <header className="sticky top-0 z-40 w-full max-w-full bg-white dark:bg-[#0F172A] shadow-xs transition-colors">
       {/* 1. Top Dark Navy Utility Strip (Exact Match to Mockup) */}
-      <div className="bg-[#0D1B3E] text-white text-[12px] sm:text-[13px] border-b border-white/10">
-        <div className="max-w-[1280px] mx-auto px-3 sm:px-5 h-9 flex items-center justify-between gap-3">
+      <div className="bg-[#0D1B3E] text-white text-[11.5px] sm:text-[13px] border-b border-white/10">
+        <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 h-9 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Date | District Location */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <span className="inline-flex items-center gap-1.5 text-slate-200 whitespace-nowrap">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-slate-200 min-w-0">
               <Calendar className="w-3.5 h-3.5 text-slate-300 shrink-0" />
               <span className="truncate">{formatPortalDate(new Date(), language)}</span>
             </span>
@@ -120,32 +121,51 @@ export function PortalHeader({
 
               {districtMenuOpen && (
                 <div
-                  className="absolute left-0 top-full mt-1.5 w-44 bg-white dark:bg-[#1E293B] text-[#0D1B3E] dark:text-slate-100 rounded-lg shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 z-50"
+                  className="absolute left-0 top-full mt-1.5 w-[540px] max-w-[92vw] bg-white dark:bg-[#1E293B] text-[#0D1B3E] dark:text-slate-100 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-700 p-3 z-50"
                   onMouseLeave={() => setDistrictMenuOpen(false)}
                 >
-                  {CG_DISTRICTS.map((dist) => (
+                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100 dark:border-slate-700">
+                    <span className="text-[12px] font-extrabold text-[#0D1B3E] dark:text-white">
+                      छत्तीसगढ़ के सभी {CG_DISTRICTS.length} जिले चुनें
+                    </span>
                     <button
-                      key={dist}
                       type="button"
                       onClick={() => {
-                        onSelectDistrict(dist);
-                        onSelectCategory('chhattisgarh', dist);
+                        onSelectCategory('chhattisgarh');
                         setDistrictMenuOpen(false);
                       }}
-                      className={`w-full text-left px-3.5 py-1.5 text-[13px] hover:bg-slate-100 dark:hover:bg-slate-700 ${
-                        selectedDistrict === dist ? 'font-bold text-[#D90429]' : ''
-                      }`}
+                      className="text-[11.5px] font-bold text-[#D90429] hover:underline"
                     >
-                      {dist}
+                      सभी खबरें देखें →
                     </button>
-                  ))}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[320px] overflow-y-auto pr-1">
+                    {CG_DISTRICTS.map((dist) => (
+                      <button
+                        key={dist}
+                        type="button"
+                        onClick={() => {
+                          onSelectDistrict(dist);
+                          onSelectCategory('chhattisgarh', dist);
+                          setDistrictMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] truncate hover:bg-[#F4F6FA] dark:hover:bg-slate-700 transition-colors ${
+                          selectedDistrict === dist
+                            ? 'font-bold text-[#D90429] bg-red-50/70 dark:bg-red-950/30'
+                            : 'font-medium'
+                        }`}
+                      >
+                        {dist}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
           </div>
 
           {/* Right: Links, Dark Mode, Admin Login & Social Icons */}
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             <div className="hidden md:flex items-center gap-4 text-slate-200">
               <button
                 type="button"
@@ -241,15 +261,15 @@ export function PortalHeader({
       </div>
 
       {/* 2. Main White Masthead Bar (Exact Match to Mockup) */}
-      <div className="max-w-[1280px] mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-3 sm:gap-6">
-        <div className="flex items-center gap-2.5">
+      <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 py-2 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-6">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
-            className="lg:hidden p-2 -ml-1 text-[#0D1B3E] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+            className="lg:hidden p-1.5 sm:p-2 -ml-1 text-[#0D1B3E] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0"
             aria-label="मेनू खोलें"
           >
-            <Menu className="w-6 h-6" />
+            <Menu className="w-5 h-5 sm:w-6 sm:h-6" />
           </button>
 
           <MediaMintLogo
@@ -259,7 +279,7 @@ export function PortalHeader({
         </div>
 
         {/* Right Controls: Pill Search + Red Button + Bell + Red Language Selector + Reader Login */}
-        <div className="flex items-center gap-2 sm:gap-3.5">
+        <div className="flex items-center gap-1 sm:gap-3.5 shrink-0">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -289,7 +309,7 @@ export function PortalHeader({
             type="button"
             onClick={onOpenAlerts}
             aria-label="ब्रेकिंग न्यूज़ अलर्ट"
-            className="relative p-2 text-[#0D1B3E] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors"
+            className="relative p-1.5 sm:p-2 text-[#0D1B3E] dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors shrink-0"
           >
             <Bell className="w-5 h-5 sm:w-6 sm:h-6" strokeWidth={2} />
             {unreadAlerts > 0 && (
@@ -301,10 +321,10 @@ export function PortalHeader({
           <button
             type="button"
             onClick={onToggleLanguage}
-            className="inline-flex items-center gap-1 px-3.5 sm:px-4 h-9 sm:h-10 rounded-full bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] sm:text-[14px] font-bold shadow-xs transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-0.5 sm:gap-1 px-2.5 sm:px-4 h-8 sm:h-10 rounded-full bg-[#D90429] hover:bg-[#B80322] text-white text-[12px] sm:text-[14px] font-bold shadow-xs transition-colors whitespace-nowrap shrink-0"
           >
-            <span>{language === 'hi' ? 'हिंदी' : 'English'}</span>
-            <ChevronDown className="w-3.5 h-3.5" />
+            <span>{language === 'hi' ? 'हिंदी' : 'EN'}</span>
+            <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
           </button>
 
           {/* Optional Reader Login / Profile Button */}
@@ -335,16 +355,16 @@ export function PortalHeader({
       </div>
 
       {/* 3. Rounded Deep Navy Primary Category Navigation Bar (Exact Match to Mockup!) */}
-      <div className="max-w-[1280px] mx-auto px-3 sm:px-5 pb-2.5">
+      <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 pb-2.5">
         <nav
           aria-label="मुख्य न्यूज़ श्रेणियाँ"
-          className="bg-[#0D1B3E] text-white rounded-xl px-1.5 py-1 flex items-center gap-0.5 sm:gap-1 shadow-sm relative"
+          className="w-full bg-[#0D1B3E] text-white rounded-xl px-1.5 py-1 flex items-center gap-0.5 sm:gap-1 shadow-sm relative"
         >
           {/* Active Crimson Home Button */}
           <button
             type="button"
             onClick={onNavigateHome}
-            className={`inline-flex items-center gap-1.5 px-3.5 sm:px-4 h-9 rounded-lg text-[13.5px] sm:text-[14px] font-bold transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 rounded-lg text-[13px] sm:text-[14px] font-bold transition-colors whitespace-nowrap shrink-0 ${
               activeCategory === 'home'
                 ? 'bg-[#D90429] text-white shadow-xs'
                 : 'text-white hover:bg-white/10'
@@ -354,11 +374,13 @@ export function PortalHeader({
             <span>{language === 'hi' ? 'होम' : 'Home'}</span>
           </button>
 
-          {/* Horizontal scrollable category links */}
-          <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar flex-1">
+          {/* Horizontal scrollable category links on mobile, overflow-visible on lg so mega-menus never clip */}
+          <div className="flex items-center gap-0.5 overflow-x-auto lg:overflow-visible no-scrollbar flex-1 min-w-0">
             {primaryCategories.map((cat) => {
               const isActive = activeCategory === cat.slug;
               const isOpen = openDropdown === cat.slug;
+              const isCgDistrictMenu =
+                cat.slug === 'chhattisgarh' && cat.subcategories.length > 10;
               return (
                 <div
                   key={cat.slug}
@@ -386,21 +408,64 @@ export function PortalHeader({
 
                   {isOpen && cat.subcategories.length > 0 && (
                     <div className="hidden lg:block absolute left-0 top-full pt-1 z-50">
-                      <div className="w-48 bg-white dark:bg-[#1E293B] text-[#0D1B3E] dark:text-slate-100 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5">
-                        {cat.subcategories.map((sub) => (
-                          <button
-                            key={sub}
-                            type="button"
-                            onClick={() => {
-                              onSelectCategory(cat.slug, sub);
-                              setOpenDropdown(null);
-                            }}
-                            className="w-full text-left px-4 py-1.5 text-[13px] font-medium hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] transition-colors"
-                          >
-                            {sub}
-                          </button>
-                        ))}
-                      </div>
+                      {isCgDistrictMenu ? (
+                        <div className="w-[680px] max-w-[90vw] bg-white dark:bg-[#1E293B] text-[#0D1B3E] dark:text-slate-100 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-3.5">
+                          <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-100 dark:border-slate-700">
+                            <div className="flex items-center gap-2">
+                              <MapPin className="w-4 h-4 text-[#D90429]" />
+                              <span className="text-[13.5px] font-extrabold text-[#0D1B3E] dark:text-white">
+                                छत्तीसगढ़ के सभी {cat.subcategories.length} जिलों की खबरें
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectCategory(cat.slug);
+                                setOpenDropdown(null);
+                              }}
+                              className="text-[12px] font-bold text-[#D90429] hover:underline"
+                            >
+                              पूरा छत्तीसगढ़ देखें →
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1 max-h-[360px] overflow-y-auto pr-1">
+                            {cat.subcategories.map((sub) => (
+                              <button
+                                key={sub}
+                                type="button"
+                                onClick={() => {
+                                  onSelectDistrict(sub);
+                                  onSelectCategory(cat.slug, sub);
+                                  setOpenDropdown(null);
+                                }}
+                                className={`w-full text-left px-3 py-1.5 rounded-lg text-[12.5px] font-semibold truncate transition-colors hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] ${
+                                  selectedDistrict === sub
+                                    ? 'bg-red-50/80 dark:bg-red-950/30 text-[#D90429]'
+                                    : ''
+                                }`}
+                              >
+                                {sub}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="w-48 bg-white dark:bg-[#1E293B] text-[#0D1B3E] dark:text-slate-100 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5">
+                          {cat.subcategories.map((sub) => (
+                            <button
+                              key={sub}
+                              type="button"
+                              onClick={() => {
+                                onSelectCategory(cat.slug, sub);
+                                setOpenDropdown(null);
+                              }}
+                              className="w-full text-left px-4 py-1.5 text-[13px] font-medium hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] transition-colors"
+                            >
+                              {sub}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -518,28 +583,75 @@ export function PortalHeader({
             <div className="flex-1 overflow-y-auto p-3 space-y-1">
               {categories
                 .filter((c) => c.enabled)
-                .map((cat) => (
-                  <button
-                    key={cat.slug}
-                    type="button"
-                    onClick={() => {
-                      onSelectCategory(cat.slug);
-                      setMobileDrawerOpen(false);
-                    }}
-                    className={`w-full text-left px-3 py-2.5 rounded-lg text-[14px] font-semibold flex items-center justify-between ${
-                      activeCategory === cat.slug
-                        ? 'bg-[#D90429] text-white'
-                        : 'text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <span>{language === 'hi' ? cat.nameHi : cat.nameEn}</span>
-                    {cat.subcategories.length > 0 && (
-                      <span className="text-[11px] opacity-70">
-                        {cat.subcategories.length}
-                      </span>
-                    )}
-                  </button>
-                ))}
+                .map((cat) => {
+                  const isCg = cat.slug === 'chhattisgarh';
+                  return (
+                    <div key={cat.slug}>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectCategory(cat.slug);
+                            setMobileDrawerOpen(false);
+                          }}
+                          className={`flex-1 text-left px-3 py-2.5 rounded-lg text-[14px] font-semibold flex items-center justify-between ${
+                            activeCategory === cat.slug
+                              ? 'bg-[#D90429] text-white'
+                              : 'text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <span>{language === 'hi' ? cat.nameHi : cat.nameEn}</span>
+                          {cat.subcategories.length > 0 && (
+                            <span className="text-[11px] opacity-75">
+                              {isCg
+                                ? `${cat.subcategories.length} जिले`
+                                : cat.subcategories.length}
+                            </span>
+                          )}
+                        </button>
+                        {isCg && cat.subcategories.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setMobileCgExpanded((prev) => !prev)}
+                            aria-label="छत्तीसगढ़ जिले खोलें"
+                            className="p-2.5 rounded-lg text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            <ChevronDown
+                              className={`w-4 h-4 transition-transform ${
+                                mobileCgExpanded ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
+
+                      {isCg && mobileCgExpanded && cat.subcategories.length > 0 && (
+                        <div className="mt-1 mb-2 pl-2 pr-1 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                          <div className="grid grid-cols-2 gap-1 max-h-56 overflow-y-auto pr-1">
+                            {cat.subcategories.map((dist) => (
+                              <button
+                                key={dist}
+                                type="button"
+                                onClick={() => {
+                                  onSelectDistrict(dist);
+                                  onSelectCategory('chhattisgarh', dist);
+                                  setMobileDrawerOpen(false);
+                                }}
+                                className={`text-left px-2.5 py-1.5 rounded-md text-[12px] font-semibold truncate transition-colors ${
+                                  selectedDistrict === dist
+                                    ? 'bg-[#D90429] text-white'
+                                    : 'text-[#0D1B3E] dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
+                                }`}
+                              >
+                                {dist}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
 
             <div className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">

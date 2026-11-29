@@ -521,63 +521,74 @@ export async function fetchAdminCollections(): Promise<{
 }
 
 /**
- * Seeds initial MediaMintNews catalog into Firestore atomically (called by Admin when DB is empty or on request)
+ * Seeds MediaMintNews catalog into Firestore in safe batches (max 350 writes per commit)
  */
 export async function seedCatalogToFirestore(): Promise<number> {
-  const batch = writeBatch(db);
-  let count = 0;
+  const operations: Array<{
+    collectionName: string;
+    docId: string;
+    data: Record<string, unknown>;
+  }> = [];
 
   for (const article of DEFAULT_ARTICLES) {
-    batch.set(
-      doc(db, 'articles', article.id),
-      stripUndefined(article as unknown as Record<string, unknown>)
-    );
-    count++;
+    operations.push({
+      collectionName: 'articles',
+      docId: article.id,
+      data: stripUndefined(article as unknown as Record<string, unknown>),
+    });
   }
   for (const alert of DEFAULT_BREAKING_ALERTS) {
-    batch.set(
-      doc(db, 'breakingAlerts', alert.id),
-      stripUndefined(alert as unknown as Record<string, unknown>)
-    );
-    count++;
+    operations.push({
+      collectionName: 'breakingAlerts',
+      docId: alert.id,
+      data: stripUndefined(alert as unknown as Record<string, unknown>),
+    });
   }
   for (const cat of DEFAULT_CATEGORIES) {
-    batch.set(
-      doc(db, 'categories', cat.id),
-      stripUndefined(cat as unknown as Record<string, unknown>)
-    );
-    count++;
+    operations.push({
+      collectionName: 'categories',
+      docId: cat.id,
+      data: stripUndefined(cat as unknown as Record<string, unknown>),
+    });
   }
   for (const rep of DEFAULT_REPORTERS) {
-    batch.set(
-      doc(db, 'reporters', rep.id),
-      stripUndefined(rep as unknown as Record<string, unknown>)
-    );
-    count++;
+    operations.push({
+      collectionName: 'reporters',
+      docId: rep.id,
+      data: stripUndefined(rep as unknown as Record<string, unknown>),
+    });
   }
   for (const ad of DEFAULT_ADS) {
-    batch.set(
-      doc(db, 'advertisements', ad.id),
-      stripUndefined(ad as unknown as Record<string, unknown>)
-    );
-    count++;
+    operations.push({
+      collectionName: 'advertisements',
+      docId: ad.id,
+      data: stripUndefined(ad as unknown as Record<string, unknown>),
+    });
   }
   for (const m of DEFAULT_MEDIA) {
-    batch.set(
-      doc(db, 'media', m.id),
-      stripUndefined(m as unknown as Record<string, unknown>)
-    );
-    count++;
+    operations.push({
+      collectionName: 'media',
+      docId: m.id,
+      data: stripUndefined(m as unknown as Record<string, unknown>),
+    });
   }
-  batch.set(
-    doc(db, 'settings', 'global'),
-    stripUndefined(DEFAULT_SETTINGS as unknown as Record<string, unknown>)
-  );
-  count++;
+  operations.push({
+    collectionName: 'settings',
+    docId: 'global',
+    data: stripUndefined(DEFAULT_SETTINGS as unknown as Record<string, unknown>),
+  });
 
+  const CHUNK_SIZE = 350;
   try {
-    await batch.commit();
-    return count;
+    for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
+      const chunk = operations.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        batch.set(doc(db, op.collectionName, op.docId), op.data);
+      }
+      await batch.commit();
+    }
+    return operations.length;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'batch_seed');
   }

@@ -96,11 +96,20 @@ interface AdminPanelProps {
 }
 
 const SECTION_LABELS: Record<string, string> = {
+  top_ad: 'टॉप लीडरबोर्ड विज्ञापन (Test Ad)',
   hero_bento: 'मुख्य हीरो स्लाइडर + 3 कार्ड + टॉप न्यूज़',
   category_icons: '10 त्वरित श्रेणी आइकन पट्टी',
-  cg_and_video: 'छत्तीसगढ़ की खबरें + वीडियो न्यूज़',
-  editors_factcheck: 'संपादक की पसंद + फैक्ट चेक डेस्क',
-  ad_banner: 'होमपेज विज्ञापन बैनर',
+  latest_feed: 'ताज़ा खबरें लाइव फीड + सबसे ज्यादा पढ़ी गईं + साइडबार Ad',
+  cg_and_video: 'छत्तीसगढ़ की खबरें (6) + वीडियो न्यूज़',
+  ad_banner: 'होमपेज मध्य विज्ञापन बैनर (Billboard Test Ad)',
+  desh_rajneeti: 'देश और राजनीति समाचार खंड',
+  duniya_business: 'दुनिया और बिजनेस समाचार खंड',
+  mid_ad: 'इन-फीड डिस्प्ले विज्ञापन (Test Ad)',
+  khel_manoranjan: 'खेल और मनोरंजन समाचार खंड',
+  tech_edu_jobs: 'टेक्नोलॉजी, शिक्षा और सरकारी नौकरी (3-कॉलम)',
+  lifestyle_more: 'लाइफस्टाइल, ऑटोमोबाइल, धर्म और वायरल',
+  editors_factcheck: 'संपादक की पसंद, एक्सप्लेनर + फैक्ट चेक डेस्क',
+  footer_ad: 'प्री-फ़ुटर विज्ञापन बैनर (Test Ad)',
   citizen_newsletter: 'नागरिक पत्रकारिता + न्यूज़लेटर',
 };
 

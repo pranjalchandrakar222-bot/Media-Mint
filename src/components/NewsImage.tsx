@@ -7,6 +7,7 @@ interface NewsImageProps {
   aspectClass?: string;
   className?: string;
   priority?: boolean;
+  fit?: 'cover' | 'contain';
 }
 
 export function NewsImage({
@@ -15,6 +16,7 @@ export function NewsImage({
   aspectClass = 'aspect-[4/3]',
   className = '',
   priority = false,
+  fit = 'cover',
 }: NewsImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -33,15 +35,27 @@ export function NewsImage({
     );
   }
 
+  const isUploadedVerticalGraphic = src.startsWith('/assets/aistudio/');
+  const imgFitClass =
+    fit === 'contain'
+      ? 'object-contain bg-slate-100 dark:bg-slate-900'
+      : isUploadedVerticalGraphic
+      ? 'object-cover object-top'
+      : 'object-cover object-center';
+
   return (
-    <div className={`relative w-full ${aspectClass} overflow-hidden bg-[#EFEEE9] ${className}`}>
+    <div
+      className={`relative w-full ${aspectClass} overflow-hidden ${
+        fit === 'contain' ? 'bg-slate-100 dark:bg-slate-900' : 'bg-[#EFEEE9]'
+      } ${className}`}
+    >
       <img
         src={src}
         alt={alt}
         referrerPolicy="no-referrer"
         loading={priority ? 'eager' : 'lazy'}
         onError={() => setFailed(true)}
-        className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+        className={`w-full h-full ${imgFitClass} transition-transform duration-300 ease-out group-hover:scale-[1.02]`}
       />
     </div>
   );
