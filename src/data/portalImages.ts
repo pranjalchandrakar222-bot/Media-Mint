@@ -29,6 +29,9 @@ export const PORTAL_IMAGES = {
   autoSuvShowroom: '/src/assets/images/auto_suv_showroom_1795935563232.jpg',
 } as const;
 
+// Fixed baseline for initial catalog articles so newly uploaded live news always ranks newer
+const SEED_CATALOG_EPOCH_MS = Date.parse('2026-11-29T07:00:00.000Z');
+
 export function hoursAgo(h: number): string {
-  return new Date(Date.now() - h * 3_600_000).toISOString();
+  return new Date(SEED_CATALOG_EPOCH_MS - h * 3_600_000).toISOString();
 }

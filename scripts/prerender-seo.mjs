@@ -2,9 +2,14 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { build as esbuild } from 'esbuild';
+import {
+  CANONICAL_ORIGIN,
+  fetchEnabledFirestoreCategories,
+  fetchPublishedFirestoreArticles,
+  generateSitemap,
+  loadSeedCatalog,
+} from './generate-sitemap.mjs';
 
-const CANONICAL_ORIGIN = 'https://mediamintnews.com';
 const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/og-default.jpg`;
 const SITE_NAME = 'MediaMintNews';
 
@@ -28,15 +33,6 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;');
 }
 
-function escapeXml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
 function hasImageMagickConvert() {
   try {
     execFileSync('convert', ['-version'], { stdio: 'ignore' });
@@ -44,115 +40,6 @@ function hasImageMagickConvert() {
   } catch {
     return false;
   }
-}
-
-function fromFirestoreValue(val) {
-  if (!val || typeof val !== 'object') return undefined;
-  if ('stringValue' in val) return val.stringValue;
-  if ('integerValue' in val) return Number(val.integerValue);
-  if ('doubleValue' in val) return Number(val.doubleValue);
-  if ('booleanValue' in val) return Boolean(val.booleanValue);
-  if ('timestampValue' in val) return val.timestampValue;
-  if ('arrayValue' in val) {
-    return (val.arrayValue.values || []).map(fromFirestoreValue);
-  }
-  if ('mapValue' in val) {
-    const out = {};
-    for (const [k, v] of Object.entries(val.mapValue.fields || {})) {
-      out[k] = fromFirestoreValue(v);
-    }
-    return out;
-  }
-  return undefined;
-}
-
-function docToObject(doc) {
-  if (!doc || !doc.fields) return null;
-  const obj = {};
-  for (const [k, v] of Object.entries(doc.fields)) {
-    obj[k] = fromFirestoreValue(v);
-  }
-  if (!obj.id && typeof doc.name === 'string') {
-    obj.id = doc.name.split('/').pop();
-  }
-  return obj;
-}
-
-/**
- * Fetches live published articles from Firestore REST API (read-only public query, zero secrets).
- * Gracefully returns [] if offline or unreachable during local builds.
- */
-async function fetchPublishedFirestoreArticles(rootDir) {
-  try {
-    const configPath = path.join(rootDir, 'firebase-applet-config.json');
-    if (!fs.existsSync(configPath)) return [];
-    const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-    if (!cfg.projectId || !cfg.firestoreDatabaseId) return [];
-
-    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      cfg.projectId
-    )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents:runQuery`;
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          structuredQuery: {
-            from: [{ collectionId: 'articles' }],
-            where: {
-              fieldFilter: {
-                field: { fieldPath: 'status' },
-                op: 'EQUAL',
-                value: { stringValue: 'published' },
-              },
-            },
-            limit: 500,
-          },
-        }),
-      });
-      if (!res.ok) return [];
-      const rows = await res.json();
-      if (!Array.isArray(rows)) return [];
-      return rows
-        .map((row) => docToObject(row.document))
-        .filter((item) => item && item.id && item.title && item.status === 'published');
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Loads static seed catalog (`DEFAULT_ARTICLES` & `DEFAULT_CATEGORIES`) cleanly via esbuild
- * so build-time pre-rendering works even offline or before Firestore is populated.
- */
-async function loadSeedCatalog(rootDir) {
-  const entry = path.join(rootDir, 'src/data/seedCatalog.ts');
-  if (!fs.existsSync(entry)) return { articles: [], categories: [] };
-
-  const tmpOut = path.join(rootDir, 'node_modules/.cache/mmn-seed-catalog.mjs');
-  fs.mkdirSync(path.dirname(tmpOut), { recursive: true });
-
-  await esbuild({
-    entryPoints: [entry],
-    outfile: tmpOut,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent',
-  });
-
-  const mod = await import(`${pathToFileURL(tmpOut).href}?t=${Date.now()}`);
-  return {
-    articles: Array.isArray(mod.DEFAULT_ARTICLES) ? mod.DEFAULT_ARTICLES : [],
-    categories: Array.isArray(mod.DEFAULT_CATEGORIES) ? mod.DEFAULT_CATEGORIES : [],
-  };
 }
 
 function sanitizeFilename(raw) {
@@ -436,37 +323,6 @@ function buildRouteHtml(baseHtml, meta) {
   return html;
 }
 
-function buildSitemapXml(entries) {
-  const seen = new Set();
-  const lines = [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-  ];
-
-  for (const entry of entries) {
-    if (!entry.loc || seen.has(entry.loc)) continue;
-    // Hard safety guard: never emit /admin, /search, /bookmarks
-    if (/\/(admin|search|bookmarks)(\/|$)/i.test(entry.loc)) continue;
-    seen.add(entry.loc);
-
-    lines.push('  <url>');
-    lines.push(`    <loc>${escapeXml(entry.loc)}</loc>`);
-    if (entry.lastmod) {
-      lines.push(`    <lastmod>${escapeXml(entry.lastmod)}</lastmod>`);
-    }
-    if (entry.changefreq) {
-      lines.push(`    <changefreq>${escapeXml(entry.changefreq)}</changefreq>`);
-    }
-    if (entry.priority) {
-      lines.push(`    <priority>${escapeXml(entry.priority)}</priority>`);
-    }
-    lines.push('  </url>');
-  }
-
-  lines.push('</urlset>');
-  return `${lines.join('\n')}\n`;
-}
-
 export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   const indexHtmlPath = path.join(distDir, 'index.html');
   if (!fs.existsSync(indexHtmlPath)) {
@@ -483,39 +339,39 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   fs.mkdirSync(newsDir, { recursive: true });
   fs.mkdirSync(categoryDir, { recursive: true });
 
-  // Merge Firestore live published articles (priority) with static seed catalog published articles
-  const [firestoreArticles, seedCatalog] = await Promise.all([
+  // Fetch live published articles & enabled categories from Firestore (single source of truth when reachable).
+  // Only fall back to static seedCatalog if Firestore is unreachable/offline during local build.
+  const [fsArtRes, fsCatRes] = await Promise.all([
     fetchPublishedFirestoreArticles(rootDir),
-    loadSeedCatalog(rootDir),
+    fetchEnabledFirestoreCategories(rootDir),
   ]);
 
-  const articleMap = new Map();
-  for (const art of seedCatalog.articles) {
-    if (art && art.id && art.status === 'published') {
-      articleMap.set(art.id, art);
-    }
-  }
-  for (const art of firestoreArticles) {
-    if (art && art.id && art.status === 'published') {
-      articleMap.set(art.id, art);
-    }
-  }
+  let seedCatalog = null;
+  const getSeed = async () => {
+    if (!seedCatalog) seedCatalog = await loadSeedCatalog(rootDir);
+    return seedCatalog;
+  };
 
-  const publishedArticles = Array.from(articleMap.values()).sort(
-    (a, b) => new Date(b.publishedAt || 0).getTime() - new Date(a.publishedAt || 0).getTime()
-  );
-  const categories = seedCatalog.categories.filter((c) => c && c.enabled !== false);
+  const rawArticles =
+    fsArtRes.ok && fsArtRes.articles.length > 0
+      ? fsArtRes.articles
+      : (await getSeed()).articles.filter((a) => a && a.status === 'published');
+
+  const categories =
+    fsCatRes.ok && fsCatRes.categories.length > 0
+      ? fsCatRes.categories
+      : (await getSeed()).categories.filter((c) => c && c.enabled !== false);
+
+  const publishedArticles = [...rawArticles]
+    .filter((a) => a && a.id && a.status === 'published' && a.deleted !== true)
+    .sort(
+      (a, b) =>
+        new Date(b.publishedAt || b.createdAt || 0).getTime() -
+        new Date(a.publishedAt || a.createdAt || 0).getTime()
+    );
   const catNameBySlug = new Map(categories.map((c) => [c.slug, c.nameHi || c.slug]));
 
   const sourceCache = new Map();
-  const sitemapEntries = [
-    {
-      loc: `${CANONICAL_ORIGIN}/`,
-      lastmod: new Date().toISOString(),
-      changefreq: 'hourly',
-      priority: '1.0',
-    },
-  ];
 
   // 1. Pre-render every published article at dist/news/{id}.html
   let articleCount = 0;
@@ -604,13 +460,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
 
     fs.writeFileSync(path.join(newsDir, `${safeId}.html`), html, 'utf8');
     articleCount += 1;
-
-    sitemapEntries.push({
-      loc: canonicalUrl,
-      lastmod: article.updatedAt || article.publishedAt || new Date().toISOString(),
-      changefreq: 'daily',
-      priority: article.isFeatured ? '0.9' : '0.8',
-    });
   }
 
   // 2. Pre-render public category pages at dist/category/{slug}.html
@@ -650,16 +499,40 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
 
     fs.writeFileSync(path.join(categoryDir, `${slug}.html`), html, 'utf8');
     categoryCount += 1;
-
-    sitemapEntries.push({
-      loc: canonicalUrl,
-      lastmod: new Date().toISOString(),
-      changefreq: 'hourly',
-      priority: '0.85',
-    });
   }
 
-  // 3. Pre-render public institutional / trust pages at dist/{slug}.html
+  // 3. Pre-render public /video hub page at dist/video.html
+  {
+    const videoUrl = `${CANONICAL_ORIGIN}/video`;
+    const videoTitle = `वीडियो समाचार एवं ग्राउंड रिपोर्ट | ${SITE_NAME}`;
+    const videoDesc = `${SITE_NAME} पर छत्तीसगढ़ और देश की ताज़ा वीडियो खबरें, बुलेटिन और ग्राउंड रिपोर्ट देखें।`;
+    const videoHtml = buildRouteHtml(baseHtml, {
+      title: videoTitle,
+      description: videoDesc,
+      canonicalUrl: videoUrl,
+      ogType: 'website',
+      ogImage: {
+        url: DEFAULT_OG_IMAGE,
+        mimeType: 'image/jpeg',
+        width: '1200',
+        height: '630',
+      },
+      ogImageAlt: videoTitle,
+      jsonLdObjects: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'CollectionPage',
+          name: videoTitle,
+          description: videoDesc,
+          url: videoUrl,
+          inLanguage: 'hi-IN',
+        },
+      ],
+    });
+    fs.writeFileSync(path.join(distDir, 'video.html'), videoHtml, 'utf8');
+  }
+
+  // 4. Pre-render public institutional / trust pages at dist/{slug}.html
   for (const tp of TRUST_PAGES) {
     const canonicalUrl = `${CANONICAL_ORIGIN}/${tp.slug}`;
     const title = `${tp.title} | ${SITE_NAME}`;
@@ -687,25 +560,23 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ],
     });
     fs.writeFileSync(path.join(distDir, `${tp.slug}.html`), html, 'utf8');
-
-    sitemapEntries.push({
-      loc: canonicalUrl,
-      lastmod: new Date().toISOString(),
-      changefreq: 'monthly',
-      priority: '0.5',
-    });
   }
 
-  // 4. Write valid sitemap.xml into both dist/ and public/
-  const sitemapXml = buildSitemapXml(sitemapEntries);
-  fs.writeFileSync(path.join(distDir, 'sitemap.xml'), sitemapXml, 'utf8');
-  const publicDir = path.join(rootDir, 'public');
-  if (fs.existsSync(publicDir)) {
-    fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), sitemapXml, 'utf8');
-  }
+  // 5. Generate valid XML sitemap into both public/sitemap.xml and dist/sitemap.xml
+  const sitemapRes = await generateSitemap({
+    rootDir,
+    distDir,
+    articles: publishedArticles,
+    categories,
+    firestoreReachable: fsArtRes.ok && fsArtRes.articles.length > 0,
+  });
 
   console.log(
-    `[prerender-seo] Pre-rendered ${articleCount} articles (${firestoreArticles.length} from Firestore), ${categoryCount} categories, ${TRUST_PAGES.length} trust pages, and sitemap.xml (${sitemapEntries.length} URLs).`
+    `[prerender-seo] Pre-rendered ${articleCount} articles (${
+      fsArtRes.ok ? fsArtRes.articles.length : 0
+    } from Firestore), ${categoryCount} categories, /video, ${
+      TRUST_PAGES.length
+    } trust pages, and sitemap.xml (${sitemapRes.urlCount} URLs, source=${sitemapRes.source}).`
   );
 }
 

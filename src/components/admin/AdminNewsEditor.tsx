@@ -61,6 +61,15 @@ interface AdminNewsEditorProps {
   onCancel: () => void;
 }
 
+function toLocalDateTimeInput(iso?: string): string {
+  const date = iso ? new Date(iso) : new Date();
+  const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${safeDate.getFullYear()}-${pad(safeDate.getMonth() + 1)}-${pad(
+    safeDate.getDate()
+  )}T${pad(safeDate.getHours())}:${pad(safeDate.getMinutes())}`;
+}
+
 export function AdminNewsEditor({
   initialArticle,
   categories,
@@ -147,15 +156,17 @@ export function AdminNewsEditor({
   const [status, setStatus] = useState<ArticleStatus>(
     initialArticle?.status || 'published'
   );
-  const [publishedAt, setPublishedAt] = useState(() => {
-    const base = initialArticle?.publishedAt || new Date().toISOString();
-    return base.slice(0, 16);
-  });
-  const [scheduledFor, setScheduledFor] = useState(
-    initialArticle?.scheduledFor || ''
+  const publishedAtTouchedRef = useRef(false);
+  const [publishedAt, setPublishedAt] = useState(() =>
+    toLocalDateTimeInput(initialArticle?.publishedAt)
+  );
+  const [scheduledFor, setScheduledFor] = useState(() =>
+    initialArticle?.scheduledFor
+      ? toLocalDateTimeInput(initialArticle.scheduledFor)
+      : ''
   );
   const [isFeatured, setIsFeatured] = useState(
-    initialArticle?.isFeatured ?? false
+    initialArticle?.isFeatured ?? true
   );
   const [isBreaking, setIsBreaking] = useState(
     initialArticle?.isBreaking ?? false
@@ -406,9 +417,12 @@ export function AdminNewsEditor({
         .map((p) => p.trim())
         .filter(Boolean);
 
-      const parsedPublishedAt = publishedAt
-        ? new Date(publishedAt).toISOString()
-        : initialArticle?.publishedAt || nowIso;
+      const parsedPublishedAt =
+        !initialArticle && !publishedAtTouchedRef.current
+          ? nowIso
+          : publishedAt
+          ? new Date(publishedAt).toISOString()
+          : initialArticle?.publishedAt || nowIso;
 
       const article: Article = {
         id,
@@ -1337,7 +1351,10 @@ export function AdminNewsEditor({
               <input
                 type="datetime-local"
                 value={publishedAt}
-                onChange={(e) => setPublishedAt(e.target.value)}
+                onChange={(e) => {
+                  publishedAtTouchedRef.current = true;
+                  setPublishedAt(e.target.value);
+                }}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
               />
             </div>
@@ -1349,7 +1366,7 @@ export function AdminNewsEditor({
                 </label>
                 <input
                   type="datetime-local"
-                  value={scheduledFor.slice(0, 16)}
+                  value={scheduledFor}
                   onChange={(e) => setScheduledFor(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
                 />

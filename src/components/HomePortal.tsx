@@ -359,15 +359,34 @@ export function HomePortal({
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterDone, setNewsletterDone] = useState(false);
 
-  const published = useMemo(
-    () => articles.filter((a) => a.status === 'published'),
-    [articles]
-  );
+  const published = useMemo(() => {
+    const getRecencyMs = (article: Article): number => {
+      const pubMs = Date.parse(article.publishedAt) || 0;
+      const createdMs = Date.parse(article.createdAt || '') || 0;
+      // Rescue earlier admin uploads whose publishedAt was shifted back by UTC-vs-IST datetime-local input
+      if (
+        article.id.startsWith('news-') &&
+        createdMs > pubMs &&
+        createdMs - pubMs <= 14 * 3_600_000
+      ) {
+        return createdMs;
+      }
+      return pubMs || createdMs;
+    };
 
-  // Featured Slider (Left Hero Card — up to 5 slides)
-  const featuredSlides = published.filter((a) => a.isFeatured).slice(0, 5);
-  const slides = featuredSlides.length > 0 ? featuredSlides : published.slice(0, 4);
+    return articles
+      .filter((a) => a.status === 'published')
+      .sort((a, b) => getRecencyMs(b) - getRecencyMs(a));
+  }, [articles]);
+
+  // Hero Slider (Large Left Featured Card — automatically shows latest 6 published articles from ANY category)
+  const slides = useMemo(() => published.slice(0, 6), [published]);
+  const leadSlideId = slides[0]?.id;
   const activeSlide = slides[slideIdx % Math.max(1, slides.length)];
+
+  useEffect(() => {
+    setSlideIdx(0);
+  }, [leadSlideId]);
 
   useEffect(() => {
     if (slides.length <= 1) return;
@@ -386,11 +405,17 @@ export function HomePortal({
   const middleCards: Article[] = [];
   for (const id of middlePreferredIds) {
     const found = published.find((a) => a.id === id);
-    if (found && found.id !== activeSlide?.id) middleCards.push(found);
+    if (found && found.id !== activeSlide?.id && found.id !== leadSlideId) {
+      middleCards.push(found);
+    }
   }
   for (const a of published) {
     if (middleCards.length >= 3) break;
-    if (a.id !== activeSlide?.id && !middleCards.some((m) => m.id === a.id)) {
+    if (
+      a.id !== activeSlide?.id &&
+      a.id !== leadSlideId &&
+      !middleCards.some((m) => m.id === a.id)
+    ) {
       middleCards.push(a);
     }
   }

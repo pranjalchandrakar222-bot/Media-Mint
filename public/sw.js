@@ -1,5 +1,5 @@
 /* MediaMintNews Service Worker — Spark Hosting Safe, Zero Private/Admin Caching */
-const CACHE_VERSION = 'mmn-pwa-v2';
+const CACHE_VERSION = 'mmn-pwa-v3';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const IMAGE_CACHE = `${CACHE_VERSION}-images`;
 
@@ -33,7 +33,9 @@ function shouldBypass(url) {
     if (
       url.pathname.startsWith('/admin') ||
       url.pathname === '/sitemap.xml' ||
-      url.pathname === '/robots.txt'
+      url.pathname === '/robots.txt' ||
+      url.pathname.endsWith('.xml') ||
+      url.pathname.endsWith('.txt')
     ) {
       return true;
     }

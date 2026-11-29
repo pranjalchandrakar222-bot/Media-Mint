@@ -78,10 +78,19 @@ export function subscribeArticles(
           ? ({ ...raw, imageUrl: canonicalImage } as Article)
           : (raw as Article);
       });
-      list.sort(
-        (a, b) =>
-          new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-      );
+      const getRecencyMs = (article: Article): number => {
+        const pubMs = Date.parse(article.publishedAt) || 0;
+        const createdMs = Date.parse(article.createdAt || '') || 0;
+        if (
+          article.id.startsWith('news-') &&
+          createdMs > pubMs &&
+          createdMs - pubMs <= 14 * 3_600_000
+        ) {
+          return createdMs;
+        }
+        return pubMs || createdMs;
+      };
+      list.sort((a, b) => getRecencyMs(b) - getRecencyMs(a));
       onData(list);
     },
     (err) => {
