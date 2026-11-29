@@ -5,15 +5,26 @@ export const CANONICAL_ORIGIN = 'https://mediamintnews.com';
 export const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/og-default.jpg`;
 
 export function buildCanonicalUrl(path: string): string {
-  const normalized = path.startsWith('/') ? path : `/${path}`;
+  const withoutHash = path.split('#')[0] || '/';
+  const withoutQuery = withoutHash.split('?')[0] || '/';
+  const collapsed = withoutQuery.replace(/\/{2,}/g, '/');
+  const withLeadingSlash = collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
+  const normalized =
+    withLeadingSlash.length > 1
+      ? withLeadingSlash.replace(/\/+$/, '')
+      : '/';
   return `${CANONICAL_ORIGIN}${normalized}`;
 }
 
 /**
  * Resolves a public crawler-accessible HTTPS image URL for Open Graph / WhatsApp / Twitter previews.
  * NEVER returns a base64 `data:` URI because WhatsApp, Facebook, X, and Telegram crawlers reject data URIs.
+ * Preserves build-time materialized `/og-images/{id}.jpg` tags when hydrating an article with inline Base64 image.
  */
-export function resolvePublicOgImageUrl(article?: Article | null): {
+export function resolvePublicOgImageUrl(
+  article?: Article | null,
+  canonicalUrl?: string
+): {
   url: string;
   mimeType: string;
   width: string;
@@ -52,6 +63,28 @@ export function resolvePublicOgImageUrl(article?: Article | null): {
     }
   }
 
+  // If build-time pre-rendering already materialized a static /og-images/*.jpg for this exact canonical URL, keep it
+  if (typeof document !== 'undefined' && canonicalUrl) {
+    const existingOgUrl = document.head
+      .querySelector<HTMLMetaElement>('meta[property="og:url"]')
+      ?.getAttribute('content');
+    const existingOgImage = document.head
+      .querySelector<HTMLMetaElement>('meta[property="og:image"]')
+      ?.getAttribute('content');
+    if (
+      existingOgUrl === canonicalUrl &&
+      existingOgImage &&
+      existingOgImage.startsWith(`${CANONICAL_ORIGIN}/og-images/`)
+    ) {
+      return {
+        url: existingOgImage,
+        mimeType: 'image/jpeg',
+        width: '1200',
+        height: '630',
+      };
+    }
+  }
+
   // Fallback for articles whose featured image is inline data URL (pre-rendered at build time to /og-images/{id}.jpg)
   return {
     url: DEFAULT_OG_IMAGE,
@@ -61,15 +94,19 @@ export function resolvePublicOgImageUrl(article?: Article | null): {
   };
 }
 
-function upsertMeta(attr: 'name' | 'property', key: string, content: string): void {
+function upsertMeta(attr: 'name' | 'property' | 'itemprop', key: string, content: string): void {
   if (typeof document === 'undefined') return;
-  let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  const matches = Array.from(
+    document.head.querySelectorAll<HTMLMetaElement>(`meta[${attr}="${key}"]`)
+  );
   if (!content) {
-    el?.remove();
+    matches.forEach((m) => m.remove());
     return;
   }
-  if (!el) {
-    el = document.createElement('meta');
+  const el = matches[0] || document.createElement('meta');
+  // Remove any accidental duplicate meta tags with the same key
+  matches.slice(1).forEach((dup) => dup.remove());
+  if (!el.parentNode) {
     el.setAttribute(attr, key);
     document.head.appendChild(el);
   }
@@ -78,9 +115,13 @@ function upsertMeta(attr: 'name' | 'property', key: string, content: string): vo
 
 function upsertLink(rel: string, href: string): void {
   if (typeof document === 'undefined') return;
-  let el = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
-  if (!el) {
-    el = document.createElement('link');
+  const matches = Array.from(
+    document.head.querySelectorAll<HTMLLinkElement>(`link[rel="${rel}"]`)
+  );
+  const el = matches[0] || document.createElement('link');
+  // Enforce strictly ONE canonical / image_src link tag in document.head
+  matches.slice(1).forEach((dup) => dup.remove());
+  if (!el.parentNode) {
     el.setAttribute('rel', rel);
     document.head.appendChild(el);
   }
@@ -89,13 +130,22 @@ function upsertLink(rel: string, href: string): void {
 
 function upsertJsonLd(id: string, data: Record<string, unknown> | null): void {
   if (typeof document === 'undefined') return;
-  let el = document.head.querySelector<HTMLScriptElement>(`script[data-mmn-ld="${id}"]`);
+  // Clear build-time prerendered JSON-LD tags once client route JSON-LD takes over so schemas never duplicate
+  if (id === 'route') {
+    document.head
+      .querySelectorAll('script[data-mmn-ld^="prerender-"]')
+      .forEach((node) => node.remove());
+  }
+  const matches = Array.from(
+    document.head.querySelectorAll<HTMLScriptElement>(`script[data-mmn-ld="${id}"]`)
+  );
   if (!data) {
-    el?.remove();
+    matches.forEach((m) => m.remove());
     return;
   }
-  if (!el) {
-    el = document.createElement('script');
+  const el = matches[0] || document.createElement('script');
+  matches.slice(1).forEach((dup) => dup.remove());
+  if (!el.parentNode) {
     el.type = 'application/ld+json';
     el.setAttribute('data-mmn-ld', id);
     document.head.appendChild(el);
@@ -128,7 +178,7 @@ export function applyRouteSeo({
 
   const siteName = settings.siteName?.trim() || 'MediaMintNews';
   const canonicalUrl = buildCanonicalUrl(canonicalPath);
-  const ogImg = resolvePublicOgImageUrl(article);
+  const ogImg = resolvePublicOgImageUrl(article, canonicalUrl);
   const cleanDescription = description.trim().slice(0, 200);
   const socialTitle = article?.title?.trim() || title;
 
@@ -142,6 +192,9 @@ export function applyRouteSeo({
     'robots',
     noIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'
   );
+  upsertMeta('itemprop', 'name', socialTitle);
+  upsertMeta('itemprop', 'description', cleanDescription);
+  upsertMeta('itemprop', 'image', ogImg.url);
 
   // Open Graph
   upsertMeta('property', 'og:site_name', siteName);
@@ -166,6 +219,14 @@ export function applyRouteSeo({
 
   // Article-specific Open Graph & JSON-LD
   if (ogType === 'article' && article) {
+    const articleBody = Array.isArray(article.content)
+      ? article.content
+          .map((p) => String(p || '').replace(/^[#>\s•-]+/, '').trim())
+          .filter(Boolean)
+          .join('\n\n')
+      : cleanDescription;
+    const wordCount = articleBody.split(/\s+/).filter(Boolean).length;
+
     upsertMeta('property', 'article:published_time', article.publishedAt || '');
     upsertMeta(
       'property',
@@ -183,6 +244,9 @@ export function applyRouteSeo({
       },
       headline: article.title,
       description: cleanDescription,
+      articleBody,
+      wordCount,
+      keywords: Array.isArray(article.tags) && article.tags.length > 0 ? article.tags.join(', ') : undefined,
       image: [ogImg.url],
       datePublished: article.publishedAt,
       dateModified: article.updatedAt || article.publishedAt,
@@ -195,7 +259,7 @@ export function applyRouteSeo({
       publisher: {
         '@type': 'NewsMediaOrganization',
         name: siteName,
-        url: CANONICAL_ORIGIN,
+        url: `${CANONICAL_ORIGIN}/`,
         logo: {
           '@type': 'ImageObject',
           url: `${CANONICAL_ORIGIN}/pwa-512x512.png`,

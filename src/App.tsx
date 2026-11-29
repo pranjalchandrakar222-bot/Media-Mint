@@ -556,22 +556,27 @@ export default function App() {
       });
     } else if (route.page === 'article') {
       const art = allPublicArticles.find((a) => a.id === route.articleId);
+      // Wait for live Firestore subscription before overwriting pre-rendered article SEO tags
+      if (!art && !dbArticlesLoaded) {
+        return;
+      }
       const cat = art ? categories.find((c) => c.slug === art.category) : null;
       const rawArtTitle = art ? (art.seoTitle || art.title).trim() : '';
       const title = art
         ? rawArtTitle.toLowerCase().includes(brand.toLowerCase())
           ? rawArtTitle
           : `${rawArtTitle} | ${brand}`
-        : brand;
+        : `खबर उपलब्ध नहीं | ${brand}`;
       const description = art
         ? art.seoDescription || art.subheadline || art.summary || defaultDesc
-        : defaultDesc;
+        : `${brand} पर यह समाचार पृष्ठ उपलब्ध नहीं है।`;
       const path = `/news/${encodeURIComponent(route.articleId)}`;
       applyRouteSeo({
         title,
         description,
         canonicalPath: path,
-        ogType: 'article',
+        ogType: art ? 'article' : 'website',
+        noIndex: !art,
         article: art || null,
         category: cat || null,
         settings,
@@ -603,6 +608,9 @@ export default function App() {
       const label = INFO_META_TITLES[route.infoPage] || brand;
       const path = INFO_PATH_BY_TYPE[route.infoPage] || '/about';
       const title = `${label} | ${brand}`;
+      if (window.location.pathname === '/privacy') {
+        window.history.replaceState({}, '', '/privacy-policy');
+      }
       applyRouteSeo({
         title,
         description: `${brand} — ${label}`,
@@ -637,7 +645,7 @@ export default function App() {
         settings,
       });
     }
-  }, [route, settings, allPublicArticles, categories, searchQuery]);
+  }, [route, settings, allPublicArticles, dbArticlesLoaded, categories, searchQuery]);
 
   const bookmarks = userProfile?.bookmarks ?? localBookmarks;
 
