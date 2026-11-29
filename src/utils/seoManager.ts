@@ -204,6 +204,7 @@ export function applyRouteSeo({
   upsertMeta('property', 'og:description', cleanDescription);
   upsertMeta('property', 'og:url', canonicalUrl);
   upsertMeta('property', 'og:image', ogImg.url);
+  upsertMeta('property', 'og:image:url', ogImg.url);
   upsertMeta('property', 'og:image:secure_url', ogImg.url);
   upsertMeta('property', 'og:image:type', ogImg.mimeType);
   upsertMeta('property', 'og:image:width', ogImg.width);

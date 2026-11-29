@@ -76,16 +76,84 @@ function readFirebaseConfig(rootDir) {
   return cfg;
 }
 
+const SNAPSHOT_REL_PATH = path.join('scripts', '.firestore-published-cache.json');
+
+/**
+ * Reads the last known public-only Firestore published-article snapshot (used ONLY when Firestore
+ * returns HTTP 429 Spark daily quota exceeded or is temporarily unreachable during a build).
+ */
+export function readFirestorePublishedSnapshot(rootDir) {
+  try {
+    const filePath = path.join(rootDir, SNAPSHOT_REL_PATH);
+    if (!fs.existsSync(filePath)) return [];
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!Array.isArray(parsed?.articles)) return [];
+    return parsed.articles.filter(
+      (a) => a && typeof a.id === 'string' && a.status === 'published' && a.deleted !== true
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Saves a lightweight, public-only snapshot of live published Firestore articles (no credentials,
+ * no private fields, no raw base64 blobs) so subsequent builds remain resilient if Spark read quota hits 429.
+ */
+export function writeFirestorePublishedSnapshot(rootDir, articles, resolvedOgById) {
+  try {
+    const compact = articles
+      .filter((a) => a && typeof a.id === 'string' && a.status === 'published' && a.deleted !== true)
+      .map((a) => {
+        const ogUrl = resolvedOgById?.get(a.id);
+        const safeImg =
+          typeof ogUrl === 'string' && ogUrl.startsWith(`${CANONICAL_ORIGIN}/`)
+            ? ogUrl.slice(CANONICAL_ORIGIN.length)
+            : typeof a.imageUrl === 'string' && !a.imageUrl.startsWith('data:')
+            ? a.imageUrl
+            : undefined;
+        return {
+          id: a.id,
+          slug: a.slug || a.id,
+          title: a.title,
+          subheadline: a.subheadline || '',
+          summary: a.summary || '',
+          seoTitle: a.seoTitle || '',
+          seoDescription: a.seoDescription || '',
+          category: a.category || 'chhattisgarh',
+          authorName: a.authorName || 'MediaMintNews ब्यूरो',
+          tags: Array.isArray(a.tags) ? a.tags.slice(0, 10) : [],
+          imageUrl: safeImg,
+          socialImageUrl: safeImg,
+          isFeatured: Boolean(a.isFeatured),
+          status: 'published',
+          publishedAt: a.publishedAt || a.createdAt || new Date().toISOString(),
+          updatedAt: a.updatedAt || a.publishedAt || a.createdAt || new Date().toISOString(),
+        };
+      });
+    const filePath = path.join(rootDir, SNAPSHOT_REL_PATH);
+    fs.writeFileSync(
+      filePath,
+      JSON.stringify({ updatedAt: new Date().toISOString(), articles: compact }, null, 2),
+      'utf8'
+    );
+  } catch {
+    // Non-fatal cache write failure
+  }
+}
+
 /**
  * Fetches publicly readable published articles (`status == 'published'`) from Firestore REST API.
  * Uses only the public projectId + firestoreDatabaseId from firebase-applet-config.json (no private keys).
- * Returns `{ ok: true, articles }` when Firestore responded cleanly, or `{ ok: false, articles: [] }` if unreachable.
+ * Returns `{ ok, articles, status, quotaExceeded, projectId, databaseId }`.
  */
 export async function fetchPublishedFirestoreArticles(rootDir) {
-  try {
-    const cfg = readFirebaseConfig(rootDir);
-    if (!cfg) return { ok: false, articles: [] };
+  const cfg = readFirebaseConfig(rootDir);
+  if (!cfg) {
+    return { ok: false, articles: [], status: 0, quotaExceeded: false };
+  }
 
+  try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       cfg.projectId
     )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents:runQuery`;
@@ -111,9 +179,30 @@ export async function fetchPublishedFirestoreArticles(rootDir) {
           },
         }),
       });
-      if (!res.ok) return { ok: false, articles: [] };
+      if (!res.ok) {
+        const bodyText = await res.text().catch(() => '');
+        const quotaExceeded =
+          res.status === 429 || /Quota exceeded|RESOURCE_EXHAUSTED/i.test(bodyText);
+        return {
+          ok: false,
+          articles: [],
+          status: res.status,
+          quotaExceeded,
+          projectId: cfg.projectId,
+          databaseId: cfg.firestoreDatabaseId,
+        };
+      }
       const rows = await res.json();
-      if (!Array.isArray(rows)) return { ok: false, articles: [] };
+      if (!Array.isArray(rows)) {
+        return {
+          ok: false,
+          articles: [],
+          status: res.status,
+          quotaExceeded: false,
+          projectId: cfg.projectId,
+          databaseId: cfg.firestoreDatabaseId,
+        };
+      }
 
       const articles = rows
         .map((row) => docToObject(row.document))
@@ -127,12 +216,26 @@ export async function fetchPublishedFirestoreArticles(rootDir) {
             item.status === 'published' &&
             item.deleted !== true
         );
-      return { ok: true, articles };
+      return {
+        ok: true,
+        articles,
+        status: res.status,
+        quotaExceeded: false,
+        projectId: cfg.projectId,
+        databaseId: cfg.firestoreDatabaseId,
+      };
     } finally {
       clearTimeout(timer);
     }
   } catch {
-    return { ok: false, articles: [] };
+    return {
+      ok: false,
+      articles: [],
+      status: 0,
+      quotaExceeded: false,
+      projectId: cfg.projectId,
+      databaseId: cfg.firestoreDatabaseId,
+    };
   }
 }
 
@@ -278,8 +381,16 @@ export async function generateSitemap({
       sourceLabel = 'firestore-live';
     } else {
       const seed = await loadSeedCatalog(rootDir);
-      publishedArticles = seed.articles.filter((a) => a && a.status === 'published');
-      sourceLabel = 'offline-catalog-fallback';
+      const snapshot = readFirestorePublishedSnapshot(rootDir);
+      const byId = new Map();
+      for (const s of seed.articles.filter((a) => a && a.status === 'published' && a.deleted !== true)) {
+        byId.set(s.id, s);
+      }
+      for (const c of snapshot) {
+        byId.set(c.id, c);
+      }
+      publishedArticles = Array.from(byId.values());
+      sourceLabel = snapshot.length > 0 ? 'snapshot+catalog-fallback' : 'offline-catalog-fallback';
     }
 
     if (fsCatRes.ok && fsCatRes.categories.length > 0) {

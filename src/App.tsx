@@ -538,11 +538,11 @@ export default function App() {
   useEffect(() => {
     const brand = settings.siteName?.trim() || 'MediaMintNews';
     const defaultDesc =
-      'MediaMintNews — छत्तीसगढ़, देश, दुनिया, राजनीति, बिजनेस, खेल, टेक्नोलॉजी और ताज़ा ब्रेकिंग न्यूज़ का विश्वसनीय हिंदी डिजिटल न्यूज़ पोर्टल।';
+      'छत्तीसगढ़, देश और दुनिया की ताजा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन की विश्वसनीय खबरें।';
 
     if (route.page === 'home') {
       applyRouteSeo({
-        title: `${brand} — हिंदी समाचार | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें`,
+        title: `${brand} | हिंदी समाचार`,
         description: defaultDesc,
         canonicalPath: '/',
         ogType: 'website',
@@ -566,7 +566,9 @@ export default function App() {
         settings,
       });
     } else if (route.page === 'article') {
-      const art = allPublicArticles.find((a) => a.id === route.articleId);
+      const art = allPublicArticles.find(
+        (a) => a.id === route.articleId || a.slug === route.articleId
+      );
       // Wait for live Firestore subscription before overwriting pre-rendered article SEO tags
       if (!art && !dbArticlesLoaded) {
         return;
@@ -581,7 +583,7 @@ export default function App() {
       const description = art
         ? art.seoDescription || art.subheadline || art.summary || defaultDesc
         : `${brand} पर यह समाचार पृष्ठ उपलब्ध नहीं है।`;
-      const path = `/news/${encodeURIComponent(route.articleId)}`;
+      const path = `/news/${encodeURIComponent(art ? art.id : route.articleId)}`;
       applyRouteSeo({
         title,
         description,
@@ -942,8 +944,9 @@ export default function App() {
   // ROUTE 3: Public MediaMintNews Website
   const activeArticle =
     route.page === 'article'
-      ? allPublicArticles.find((a) => a.id === route.articleId) ||
-        allPublicArticles[0]
+      ? allPublicArticles.find(
+          (a) => a.id === route.articleId || a.slug === route.articleId
+        ) || allPublicArticles[0]
       : null;
 
   const activeHeaderCategory =

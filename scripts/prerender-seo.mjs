@@ -8,10 +8,13 @@ import {
   fetchPublishedFirestoreArticles,
   generateSitemap,
   loadSeedCatalog,
+  readFirestorePublishedSnapshot,
+  writeFirestorePublishedSnapshot,
 } from './generate-sitemap.mjs';
 
 const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/og-default.jpg`;
 const SITE_NAME = 'MediaMintNews';
+const TARGET_MAX_OG_BYTES = 195_000; // Strict <= 195 KB ceiling for fast WhatsApp Web / Desktop Chrome preview loading
 
 const TRUST_PAGES = [
   { slug: 'about', title: 'हमारे बारे में (About Us)', desc: 'MediaMintNews हिंदी डिजिटल न्यूज़ पोर्टल, संपादकीय टीम और मिशन के बारे में जानकारी।' },
@@ -33,12 +36,63 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;');
 }
 
-function hasImageMagickConvert() {
-  try {
-    execFileSync('convert', ['-version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
+/**
+ * Safely detects genuine ImageMagick CLI across Linux, macOS, and Windows.
+ * On Windows, NEVER runs `convert` (which collides with C:\Windows\System32\convert.exe); checks `magick` only.
+ */
+function detectImageMagickBin() {
+  const candidates = process.platform === 'win32' ? ['magick'] : ['magick', 'convert'];
+  for (const bin of candidates) {
+    try {
+      const out = execFileSync(bin, ['-version'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      if (/ImageMagick/i.test(out)) {
+        return bin;
+      }
+    } catch {
+      // Binary not installed
+    }
+  }
+  return null;
+}
+
+/**
+ * Encodes any source image to a WhatsApp-Web-optimal 1200x630 baseline (non-progressive) sRGB JPEG
+ * targeting 100-195 KB without touching or damaging original website images.
+ */
+function encodeBaselineOgJpeg(magickBin, inputPath, outputPath) {
+  const qualities = ['74', '66', '58'];
+  for (const q of qualities) {
+    execFileSync(
+      magickBin,
+      [
+        inputPath,
+        '-auto-orient',
+        '-colorspace',
+        'sRGB',
+        '-depth',
+        '8',
+        '-resize',
+        '1200x630^',
+        '-gravity',
+        'center',
+        '-extent',
+        '1200x630',
+        '-strip',
+        '-interlace',
+        'none',
+        '-quality',
+        q,
+        `JPEG:${outputPath}`,
+      ],
+      { stdio: 'ignore' }
+    );
+    const stat = fs.statSync(outputPath);
+    if (stat.size <= TARGET_MAX_OG_BYTES) {
+      break;
+    }
   }
 }
 
@@ -50,14 +104,34 @@ function sanitizeFilename(raw) {
     .slice(0, 90) || 'article';
 }
 
+function syncPublicOgCopy(publicOgDir, filename, sourcePath) {
+  try {
+    if (!publicOgDir || !fs.existsSync(sourcePath)) return;
+    fs.mkdirSync(publicOgDir, { recursive: true });
+    const targetPath = path.join(publicOgDir, filename);
+    if (!fs.existsSync(targetPath)) {
+      fs.copyFileSync(sourcePath, targetPath);
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
 /**
- * Ensures every article has a public HTTPS OG image URL (NEVER a base64 `data:` URI!).
- * - Materializes inline `data:image/*` Base64 images into static `dist/og-images/{id}.jpg`
- * - Converts local `/src/assets/images/*` into deduplicated 1200x630 progressive JPEGs (< 160 KB)
- *   for optimal WhatsApp/Facebook compatibility when ImageMagick `convert` is available.
+ * Ensures every article has a publicly accessible absolute HTTPS OG image URL (NEVER `data:image/*`!).
+ * - Materializes Firestore inline `data:image/*` into static 1200x630 baseline JPEGs in `dist/og-images/{id}.jpg`
+ *   (and persists a copy to `public/og-images/{id}.jpg` for Windows/offline build resilience).
+ * - Converts local `/src/assets/images/*` into deduplicated 1200x630 baseline JPEGs (100-195 KB).
  * - Falls back cleanly to `https://mediamintnews.com/og-default.jpg`.
  */
-function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvailable, sourceCache) {
+function resolveAndMaterializeOgImage(
+  article,
+  distDir,
+  ogImagesDir,
+  publicOgDir,
+  magickBin,
+  sourceCache
+) {
   const safeId = sanitizeFilename(article.id);
   const candidates = [article.socialImageUrl, article.imageUrl];
 
@@ -70,14 +144,14 @@ function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvai
     const dataMatch = trimmed.match(/^data:image\/(webp|jpeg|jpg|png);base64,(.+)$/i);
     if (dataMatch) {
       try {
-        const ext = dataMatch[1].toLowerCase() === 'png' ? 'png' : dataMatch[1].toLowerCase() === 'webp' ? 'webp' : 'jpg';
+        const rawFmt = dataMatch[1].toLowerCase();
+        const ext = rawFmt === 'png' ? 'png' : rawFmt === 'webp' ? 'webp' : 'jpg';
         const buffer = Buffer.from(dataMatch[2], 'base64');
         if (buffer.length > 0) {
-          const tmpFile = path.join(ogImagesDir, `${safeId}-raw.${ext}`);
           const jpgOut = path.join(ogImagesDir, `${safeId}.jpg`);
 
-          // If a pre-built baseline JPEG already exists in public/og-images/ and ImageMagick isn't installed (e.g. Windows), use it!
-          if (!convertAvailable && fs.existsSync(jpgOut)) {
+          // Reuse pre-built 1200x630 baseline JPEG copied from public/og-images/ if ImageMagick isn't installed (e.g., Windows)
+          if (!magickBin && fs.existsSync(jpgOut)) {
             return {
               url: `${CANONICAL_ORIGIN}/og-images/${safeId}.jpg`,
               mimeType: 'image/jpeg',
@@ -86,35 +160,14 @@ function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvai
             };
           }
 
+          const tmpFile = path.join(ogImagesDir, `${safeId}-raw.${ext}`);
           fs.writeFileSync(tmpFile, buffer);
 
-          if (convertAvailable) {
+          if (magickBin) {
             try {
-              execFileSync(
-                'convert',
-                [
-                  tmpFile,
-                  '-auto-orient',
-                  '-colorspace',
-                  'sRGB',
-                  '-depth',
-                  '8',
-                  '-resize',
-                  '1200x630^',
-                  '-gravity',
-                  'center',
-                  '-extent',
-                  '1200x630',
-                  '-strip',
-                  '-interlace',
-                  'none',
-                  '-quality',
-                  '76',
-                  `JPEG:${jpgOut}`,
-                ],
-                { stdio: 'ignore' }
-              );
-              fs.unlinkSync(tmpFile);
+              encodeBaselineOgJpeg(magickBin, tmpFile, jpgOut);
+              if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+              syncPublicOgCopy(publicOgDir, `${safeId}.jpg`, jpgOut);
               return {
                 url: `${CANONICAL_ORIGIN}/og-images/${safeId}.jpg`,
                 mimeType: 'image/jpeg',
@@ -122,21 +175,28 @@ function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvai
                 height: '630',
               };
             } catch {
-              // Keep raw decoded file if convert fails on this format
+              // Keep raw JPEG/PNG if ImageMagick fails on this payload
             }
           }
 
-          const finalName = `${safeId}.${ext}`;
-          const finalPath = path.join(ogImagesDir, finalName);
-          if (tmpFile !== finalPath) {
-            fs.renameSync(tmpFile, finalPath);
+          // Without ImageMagick: JPEG and PNG are broadly supported by WhatsApp Web; avoid emitting WebP OG thumbnails
+          if (ext === 'jpg' || ext === 'png') {
+            const finalName = `${safeId}.${ext}`;
+            const finalPath = path.join(ogImagesDir, finalName);
+            if (tmpFile !== finalPath) {
+              fs.renameSync(tmpFile, finalPath);
+            }
+            syncPublicOgCopy(publicOgDir, finalName, finalPath);
+            return {
+              url: `${CANONICAL_ORIGIN}/og-images/${finalName}`,
+              mimeType: ext === 'png' ? 'image/png' : 'image/jpeg',
+              width: '1200',
+              height: '630',
+            };
           }
-          return {
-            url: `${CANONICAL_ORIGIN}/og-images/${finalName}`,
-            mimeType: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg',
-            width: '1200',
-            height: '630',
-          };
+
+          // Clean up temporary WebP file and fall through to next candidate / default OG JPEG
+          if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
         }
       } catch {
         // Fall through to next candidate / default OG image
@@ -144,10 +204,20 @@ function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvai
       continue;
     }
 
-    // 2. Root-relative local asset path (e.g. /src/assets/images/foo.png)
+    // 2. Root-relative local asset path (e.g. /og-images/foo.jpg or /src/assets/images/foo.jpg)
     if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
       const localPath = path.join(distDir, trimmed.replace(/^\/+/, ''));
       if (fs.existsSync(localPath)) {
+        // Already an optimized /og-images/*.jpg asset
+        if (trimmed.startsWith('/og-images/') && /\.(jpe?g|png)$/i.test(trimmed)) {
+          return {
+            url: `${CANONICAL_ORIGIN}${trimmed}`,
+            mimeType: trimmed.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg',
+            width: '1200',
+            height: '630',
+          };
+        }
+
         const base = sanitizeFilename(path.basename(trimmed, path.extname(trimmed)));
         const outName = `src-${base}.jpg`;
         const outPath = path.join(ogImagesDir, outName);
@@ -156,7 +226,7 @@ function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvai
           return sourceCache.get(trimmed);
         }
 
-        // Reuse pre-built 1200x630 baseline sRGB JPEG copied from public/og-images/ (works on Windows/macOS without ImageMagick!)
+        // Reuse pre-built 1200x630 baseline sRGB JPEG copied from public/og-images/ (works on Windows without ImageMagick)
         if (fs.existsSync(outPath)) {
           const result = {
             url: `${CANONICAL_ORIGIN}/og-images/${outName}`,
@@ -168,32 +238,10 @@ function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvai
           return result;
         }
 
-        if (convertAvailable) {
+        if (magickBin) {
           try {
-            execFileSync(
-              'convert',
-              [
-                localPath,
-                '-auto-orient',
-                '-colorspace',
-                'sRGB',
-                '-depth',
-                '8',
-                '-resize',
-                '1200x630^',
-                '-gravity',
-                'center',
-                '-extent',
-                '1200x630',
-                '-strip',
-                '-interlace',
-                'none',
-                '-quality',
-                '76',
-                `JPEG:${outPath}`,
-              ],
-              { stdio: 'ignore' }
-            );
+            encodeBaselineOgJpeg(magickBin, localPath, outPath);
+            syncPublicOgCopy(publicOgDir, outName, outPath);
             const result = {
               url: `${CANONICAL_ORIGIN}/og-images/${outName}`,
               mimeType: 'image/jpeg',
@@ -208,22 +256,24 @@ function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvai
         }
 
         const lower = trimmed.toLowerCase();
-        return {
-          url: `${CANONICAL_ORIGIN}${trimmed}`,
-          mimeType: lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
-          width: '1200',
-          height: '630',
-        };
+        if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png')) {
+          return {
+            url: `${CANONICAL_ORIGIN}${trimmed}`,
+            mimeType: lower.endsWith('.png') ? 'image/png' : 'image/jpeg',
+            width: '1200',
+            height: '630',
+          };
+        }
       }
       continue;
     }
 
     // 3. External public HTTPS image URL
     if (trimmed.startsWith('https://')) {
-      const lower = trimmed.toLowerCase();
+      const lower = trimmed.toLowerCase().split('?')[0];
       return {
         url: trimmed,
-        mimeType: lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
+        mimeType: lower.endsWith('.png') ? 'image/png' : 'image/jpeg',
         width: '1200',
         height: '630',
       };
@@ -239,9 +289,12 @@ function resolveAndMaterializeOgImage(article, distDir, ogImagesDir, convertAvai
 }
 
 /**
- * Replaces the SEO/OG/Twitter/JSON-LD block in the base `dist/index.html`
- * while keeping `<meta charset="UTF-8">` FIRST in `<head>` (HTML5 1024-byte rule for WhatsApp/Meta crawlers)
- * and preserving all Vite JS/CSS bundle script/link tags so React SPA hydrates normally.
+ * Generates clean, server-readable HTML for a prerendered route while preserving all Vite React SPA assets:
+ * - Keeps `<meta charset="UTF-8">` and `<meta name="viewport">` first in `<head>`.
+ * - Places ALL Open Graph & Twitter Card tags immediately after viewport (within the first ~2 KB of the HTTP body)
+ *   so WhatsApp Web / Desktop Chrome, WhatsApp Mobile, Facebook, X, and Telegram read them cleanly on the first chunk.
+ * - Guarantees strictly ONE set of Open Graph / Twitter / canonical tags and ZERO homepage metadata leakage.
+ * - Places JSON-LD structured data at the very end of `<head>` (just before `</head>`).
  */
 function buildRouteHtml(baseHtml, meta) {
   const {
@@ -261,7 +314,7 @@ function buildRouteHtml(baseHtml, meta) {
 
   const safeTitle = escapeHtml(title);
   const safeOgTitle = escapeHtml(ogTitle || title);
-  const safeDesc = escapeHtml(description.slice(0, 200));
+  const safeDesc = escapeHtml(String(description || '').replace(/\s+/g, ' ').trim().slice(0, 200));
   const safeCanonical = escapeHtml(canonicalUrl);
   const safeImgUrl = escapeHtml(ogImage.url);
   const safeImgType = escapeHtml(ogImage.mimeType);
@@ -270,15 +323,12 @@ function buildRouteHtml(baseHtml, meta) {
     ? 'noindex, nofollow'
     : 'index, follow, max-image-preview:large';
 
-  const injectedHead = [
+  const metaHeadBlock = [
     `<title>${safeTitle}</title>`,
     `    <meta name="description" content="${safeDesc}" />`,
     `    <meta name="robots" content="${robotsValue}" />`,
     `    <link rel="canonical" href="${safeCanonical}" />`,
     `    <link rel="image_src" href="${safeImgUrl}" />`,
-    `    <meta itemprop="name" content="${safeOgTitle}" />`,
-    `    <meta itemprop="description" content="${safeDesc}" />`,
-    `    <meta itemprop="image" content="${safeImgUrl}" />`,
     `    <meta property="og:site_name" content="${SITE_NAME}" />`,
     `    <meta property="og:type" content="${escapeHtml(ogType)}" />`,
     `    <meta property="og:locale" content="hi_IN" />`,
@@ -286,6 +336,7 @@ function buildRouteHtml(baseHtml, meta) {
     `    <meta property="og:description" content="${safeDesc}" />`,
     `    <meta property="og:url" content="${safeCanonical}" />`,
     `    <meta property="og:image" content="${safeImgUrl}" />`,
+    `    <meta property="og:image:url" content="${safeImgUrl}" />`,
     `    <meta property="og:image:secure_url" content="${safeImgUrl}" />`,
     `    <meta property="og:image:type" content="${safeImgType}" />`,
     `    <meta property="og:image:width" content="${escapeHtml(ogImage.width)}" />`,
@@ -299,31 +350,44 @@ function buildRouteHtml(baseHtml, meta) {
     `    <meta name="twitter:description" content="${safeDesc}" />`,
     `    <meta name="twitter:image" content="${safeImgUrl}" />`,
     `    <meta name="twitter:image:alt" content="${safeImgAlt}" />`,
-    ...jsonLdObjects.map(
-      (obj, idx) =>
-        `    <script type="application/ld+json" data-mmn-ld="prerender-${idx}">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`
-    ),
+    `    <meta itemprop="name" content="${safeOgTitle}" />`,
+    `    <meta itemprop="description" content="${safeDesc}" />`,
+    `    <meta itemprop="image" content="${safeImgUrl}" />`,
   ]
     .filter(Boolean)
     .join('\n');
 
-  // Strip ALL existing default title, description, robots, canonical, image_src, itemprop, og:*, twitter:*, article:*, and default ld+json tags
+  const jsonLdBlock = jsonLdObjects
+    .map(
+      (obj, idx) =>
+        `    <script type="application/ld+json" data-mmn-ld="prerender-${idx}">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`
+    )
+    .join('\n');
+
+  // Strip ALL existing default title, description, robots, canonical, image_src, itemprop, og:*, twitter:*, article:*, ld+json, and section comments
   let html = baseHtml
     .replace(/<title>[\s\S]*?<\/title>\s*/gi, '')
     .replace(/<meta\s+name="(description|robots|twitter:[^"]+)"[^>]*\/?>\s*/gi, '')
     .replace(/<meta\s+itemprop="[^"]+"[^>]*\/?>\s*/gi, '')
     .replace(/<meta\s+property="(og:[^"]+|article:[^"]+)"[^>]*\/?>\s*/gi, '')
     .replace(/<link\s+rel="(canonical|image_src)"[^>]*\/?>\s*/gi, '')
-    .replace(/<script\s+type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>\s*/gi, '');
+    .replace(/<script\s+type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>\s*/gi, '')
+    .replace(/<!--\s*(Open Graph|Twitter|Structured Data)[^>]*-->\s*/gi, '');
 
-  // Always inject AFTER <meta name="viewport" ...> so <meta charset="UTF-8"> stays at the very top of <head>
+  // Inject compact OG/Twitter metadata right after viewport so <meta charset="UTF-8"> stays first
   if (/<meta\s+name="viewport"[^>]*\/?>/i.test(html)) {
-    html = html.replace(/(<meta\s+name="viewport"[^>]*\/?>)/i, `$1\n    ${injectedHead}`);
+    html = html.replace(/(<meta\s+name="viewport"[^>]*\/?>)/i, `$1\n    ${metaHeadBlock}`);
   } else if (/<meta\s+charset="UTF-8"[^>]*\/?>/i.test(html)) {
-    html = html.replace(/(<meta\s+charset="UTF-8"[^>]*\/?>)/i, `$1\n    ${injectedHead}`);
+    html = html.replace(/(<meta\s+charset="UTF-8"[^>]*\/?>)/i, `$1\n    ${metaHeadBlock}`);
   } else {
-    html = html.replace(/<head>/i, `<head>\n    <meta charset="UTF-8" />\n    ${injectedHead}`);
+    html = html.replace(/<head>/i, `<head>\n    <meta charset="UTF-8" />\n    ${metaHeadBlock}`);
   }
+
+  // Place JSON-LD cleanly at the end of <head> so crawlers never have to scan past large JSON blocks to find og:* tags
+  if (jsonLdBlock) {
+    html = html.replace(/<\/head>/i, `${jsonLdBlock}\n  </head>`);
+  }
+
   return html;
 }
 
@@ -335,8 +399,9 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   }
 
   const baseHtml = fs.readFileSync(indexHtmlPath, 'utf8');
-  const convertAvailable = hasImageMagickConvert();
+  const magickBin = detectImageMagickBin();
   const ogImagesDir = path.join(distDir, 'og-images');
+  const publicOgDir = path.join(rootDir, 'public', 'og-images');
   const newsDir = path.join(distDir, 'news');
   const categoryDir = path.join(distDir, 'category');
   const adminDir = path.join(distDir, 'admin');
@@ -346,11 +411,21 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   fs.mkdirSync(adminDir, { recursive: true });
 
   // Fetch live published articles & enabled categories from Firestore (single source of truth when reachable).
-  // Only fall back to static seedCatalog if Firestore is unreachable/offline during local build.
+  // If Firestore Spark daily read quota hits 429 or build is offline, merge last Firestore snapshot + seedCatalog.
   const [fsArtRes, fsCatRes] = await Promise.all([
     fetchPublishedFirestoreArticles(rootDir),
     fetchEnabledFirestoreCategories(rootDir),
   ]);
+
+  if (fsArtRes.quotaExceeded) {
+    const consoleUrl =
+      fsArtRes.projectId && fsArtRes.databaseId
+        ? `https://console.firebase.google.com/project/${fsArtRes.projectId}/firestore/databases/${fsArtRes.databaseId}/data?openUpgradeDialog=true`
+        : 'https://firebase.google.com/pricing#cloud-firestore';
+    console.warn(
+      `[prerender-seo] Firestore daily free-tier read quota exceeded (HTTP 429). Quota resets daily. Using last snapshot + local catalog fallback. Details: ${consoleUrl}`
+    );
+  }
 
   let seedCatalog = null;
   const getSeed = async () => {
@@ -358,10 +433,27 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     return seedCatalog;
   };
 
-  const rawArticles =
-    fsArtRes.ok && fsArtRes.articles.length > 0
-      ? fsArtRes.articles
-      : (await getSeed()).articles.filter((a) => a && a.status === 'published');
+  let rawArticles;
+  if (fsArtRes.ok && fsArtRes.articles.length > 0) {
+    // Live Firestore is authoritative: excludes deleted/unpublished docs while including any new seed catalog articles not yet synced
+    const seedPublished = (await getSeed()).articles.filter(
+      (a) => a && a.status === 'published' && a.deleted !== true
+    );
+    const liveIds = new Set(fsArtRes.articles.map((a) => a.id));
+    rawArticles = [
+      ...fsArtRes.articles,
+      ...seedPublished.filter((s) => s.id.startsWith('fresh-4h-') && !liveIds.has(s.id)),
+    ];
+  } else {
+    const snapshotArticles = readFirestorePublishedSnapshot(rootDir);
+    const seedPublished = (await getSeed()).articles.filter(
+      (a) => a && a.status === 'published' && a.deleted !== true
+    );
+    const byId = new Map();
+    for (const s of seedPublished) byId.set(s.id, s);
+    for (const c of snapshotArticles) byId.set(c.id, c);
+    rawArticles = Array.from(byId.values());
+  }
 
   const categories =
     fsCatRes.ok && fsCatRes.categories.length > 0
@@ -378,6 +470,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   const catNameBySlug = new Map(categories.map((c) => [c.slug, c.nameHi || c.slug]));
 
   const sourceCache = new Map();
+  const resolvedOgById = new Map();
   const defaultOgObj = {
     url: DEFAULT_OG_IMAGE,
     mimeType: 'image/jpeg',
@@ -408,9 +501,11 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       article,
       distDir,
       ogImagesDir,
-      convertAvailable,
+      publicOgDir,
+      magickBin,
       sourceCache
     );
+    resolvedOgById.set(safeId, ogImage.url);
 
     const paragraphs = Array.isArray(article.content)
       ? article.content
@@ -486,6 +581,11 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
 
     fs.writeFileSync(path.join(newsDir, `${safeId}.html`), html, 'utf8');
     articleCount += 1;
+  }
+
+  // Persist public-only Firestore snapshot when live fetch succeeded so future builds stay resilient
+  if (fsArtRes.ok && fsArtRes.articles.length > 0) {
+    writeFirestorePublishedSnapshot(rootDir, fsArtRes.articles, resolvedOgById);
   }
 
   // 2. Pre-render public category pages at dist/category/{slug}.html
@@ -618,7 +718,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   console.log(
     `[prerender-seo] Pre-rendered ${articleCount} articles (${
       fsArtRes.ok ? fsArtRes.articles.length : 0
-    } from Firestore), ${categoryCount} categories, /video, ${
+    } live from Firestore), ${categoryCount} categories, /video, ${
       TRUST_PAGES.length
     } trust pages, 4 noindex admin/utility shells, and sitemap.xml (${sitemapRes.urlCount} URLs, source=${sitemapRes.source}).`
   );
