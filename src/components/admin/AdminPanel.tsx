@@ -8,11 +8,13 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileText,
   FolderTree,
   Image as ImageIcon,
   LayoutDashboard,
   LayoutTemplate,
+  Lock,
   LogOut,
   Megaphone,
   MessageSquare,
@@ -26,6 +28,7 @@ import {
   Upload,
   UserCheck,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
@@ -34,7 +37,6 @@ import {
   logAdminActivity,
   makeSafeId,
   moderateComment,
-  removeAdminRole,
   removeAdvertisement,
   removeArticle,
   removeBreakingAlert,
@@ -42,7 +44,6 @@ import {
   removeComment,
   removeMediaItem,
   removeReporter,
-  saveAdminRole,
   saveAdvertisement,
   saveArticle,
   saveBreakingAlert,
@@ -71,12 +72,17 @@ import type {
   UserProfile,
 } from '../../types/cms';
 import { formatArticleDateShort, formatViews } from '../../utils/formatters';
-import { compressImageForFirestore } from '../../utils/imageCompression';
+import {
+  compressImageForFirestore,
+  estimateDataUrlBinaryBytes,
+  formatFileSize,
+} from '../../utils/imageCompression';
 import {
   getAiUnavailableNotice,
   isAiAssistantConfigured,
   requestAiAssist,
 } from '../../services/aiAssistantService';
+import { SUPER_ADMIN_EMAIL } from '../../firebase';
 import { MediaMintLogo } from '../MediaMintLogo';
 import { AdminNewsEditor } from './AdminNewsEditor';
 
@@ -92,6 +98,7 @@ interface AdminPanelProps {
   comments: ArticleComment[];
   settings: SiteSettings;
   onBackToSite: () => void;
+  onPreviewArticle?: (article: Article) => void;
   onLogout: () => Promise<void>;
 }
 
@@ -113,18 +120,6 @@ const SECTION_LABELS: Record<string, string> = {
   citizen_newsletter: 'नागरिक पत्रकारिता + न्यूज़लेटर',
 };
 
-const STAFF_ROLES: AdminStaffRole[] = [
-  'Super Admin',
-  'Admin',
-  'Editor-in-Chief',
-  'Editor',
-  'Reporter',
-  'Sub Editor',
-  'SEO Manager',
-  'Ad Manager',
-  'Moderator',
-];
-
 export function AdminPanel({
   currentUser,
   staffRole,
@@ -137,17 +132,22 @@ export function AdminPanel({
   comments,
   settings,
   onBackToSite,
+  onPreviewArticle,
   onLogout,
 }: AdminPanelProps) {
   const [tab, setTab] = useState<AdminTab>('dashboard');
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'views'>('newest');
+  const [deleteTarget, setDeleteTarget] = useState<Article | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   // Secondary admin collections
   const [users, setUsers] = useState<UserProfile[]>([]);
-  const [adminRoles, setAdminRoles] = useState<AdminRoleRecord[]>([]);
+  const [, setAdminRoles] = useState<AdminRoleRecord[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [submissions, setSubmissions] = useState<CitizenSubmission[]>([]);
   const [seeding, setSeeding] = useState(false);
@@ -171,11 +171,9 @@ export function AdminPanel({
 
   const [newMediaTitle, setNewMediaTitle] = useState('');
   const [newMediaUrl, setNewMediaUrl] = useState('');
-
-  const [newStaffUid, setNewStaffUid] = useState('');
-  const [newStaffEmail, setNewStaffEmail] = useState('');
-  const [newStaffName, setNewStaffName] = useState('');
-  const [newStaffRole, setNewStaffRole] = useState<AdminStaffRole>('Editor');
+  const [mediaQuery, setMediaQuery] = useState('');
+  const [mediaSourceFilter, setMediaSourceFilter] = useState<'all' | 'uploaded' | 'external'>('all');
+  const [editingMedia, setEditingMedia] = useState<MediaItem | null>(null);
 
   const [draftSettings, setDraftSettings] = useState<SiteSettings>(settings);
 
@@ -267,23 +265,39 @@ export function AdminPanel({
     flash('बल्क एक्शन सफलतापूर्वक लागू हुआ।');
   };
 
-  const handleImageFileUpload = async (file: File) => {
+  const handleImageFileUpload = async (file: File, replaceTarget?: MediaItem) => {
     try {
       const compressed = await compressImageForFirestore(file);
-      const item: MediaItem = {
-        id: makeSafeId('media'),
-        title: newMediaTitle.trim() || file.name.replace(/\.[^.]+$/, ''),
-        url: compressed.dataUrl,
-        type: 'image',
-        altText: newMediaTitle.trim() || file.name,
-        credit: 'MediaMintNews अपलोड',
-        uploadedAt: new Date().toISOString(),
-      };
+      const binaryBytes = estimateDataUrlBinaryBytes(compressed.dataUrl);
+      const item: MediaItem = replaceTarget
+        ? {
+            ...replaceTarget,
+            url: compressed.dataUrl,
+            width: compressed.width,
+            height: compressed.height,
+            sizeBytes: binaryBytes,
+            format: compressed.format,
+            uploadedAt: new Date().toISOString(),
+          }
+        : {
+            id: makeSafeId('media'),
+            title: newMediaTitle.trim() || file.name.replace(/\.[^.]+$/, ''),
+            url: compressed.dataUrl,
+            type: 'image',
+            altText: newMediaTitle.trim() || file.name,
+            credit: 'MediaMintNews अपलोड',
+            width: compressed.width,
+            height: compressed.height,
+            sizeBytes: binaryBytes,
+            format: compressed.format,
+            uploadedAt: new Date().toISOString(),
+          };
       await saveMediaItem(item);
-      setNewMediaTitle('');
-      const kb = Math.round(compressed.sizeBytes / 1024);
+      if (!replaceTarget) setNewMediaTitle('');
       flash(
-        `इमेज (${compressed.format.toUpperCase()}, ${kb} KB) कंप्रेस करके Media Library में सेव की गई।`
+        `इमेज (${compressed.width}×${compressed.height} ${compressed.format.toUpperCase()}, ${formatFileSize(
+          binaryBytes
+        )}, ${compressed.compressionPercent}% बचत) Media Library में सेव की गई।`
       );
     } catch (err) {
       flash(
@@ -292,6 +306,40 @@ export function AdminPanel({
           : 'इमेज अपलोड नहीं हो सकी। कृपया छोटी छवि या HTTPS URL उपयोग करें।'
       );
     }
+  };
+
+  const handleDownloadLiveSitemap = () => {
+    const baseUrl = 'https://mediamintnews.com';
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const publishedList = articles.filter((a) => a.status === 'published');
+    const enabledCats = categories.filter((c) => c.enabled);
+    const today = new Date().toISOString().slice(0, 10);
+    const urls: string[] = [
+      `  <url>\n    <loc>${baseUrl}/</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>hourly</changefreq>\n    <priority>1.0</priority>\n  </url>`,
+    ];
+    for (const cat of enabledCats) {
+      urls.push(
+        `  <url>\n    <loc>${esc(`${baseUrl}/category/${encodeURIComponent(cat.slug)}`)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>hourly</changefreq>\n    <priority>0.8</priority>\n  </url>`
+      );
+    }
+    for (const art of publishedList) {
+      const lm = (art.updatedAt || art.publishedAt || today).slice(0, 10);
+      urls.push(
+        `  <url>\n    <loc>${esc(`${baseUrl}/news/${encodeURIComponent(art.id)}`)}</loc>\n    <lastmod>${lm}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>0.9</priority>\n  </url>`
+      );
+    }
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join(
+      '\n'
+    )}\n</urlset>\n`;
+    const blob = new Blob([xml], { type: 'application/xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sitemap.xml';
+    a.click();
+    URL.revokeObjectURL(url);
+    flash(`लाइव sitemap.xml (${urls.length} URL) डाउनलोड हो गया।`);
   };
 
   const handleDownloadBackup = () => {
@@ -320,6 +368,7 @@ export function AdminPanel({
   const totalViews = articles.reduce((acc, a) => acc + (a.views || 0), 0);
   const publishedCount = articles.filter((a) => a.status === 'published').length;
   const draftCount = articles.filter((a) => a.status === 'draft').length;
+  const scheduledCount = articles.filter((a) => a.status === 'scheduled').length;
   const pendingCount =
     articles.filter((a) => a.status === 'pending').length +
     submissions.filter((s) => s.status === 'pending').length;
@@ -335,25 +384,50 @@ export function AdminPanel({
     { id: 'editor', label: 'Create News', icon: Edit3 },
     { id: 'breaking', label: 'Breaking News', icon: Zap, badge: alerts.filter((a) => a.active).length },
     { id: 'categories', label: 'Categories & Tags', icon: FolderTree },
-    { id: 'media', label: 'Media Library', icon: ImageIcon },
+    { id: 'media', label: 'Media Library', icon: ImageIcon, badge: media.length },
     { id: 'homepage', label: 'Homepage Builder', icon: LayoutTemplate },
     { id: 'reporters', label: 'Reporters & Authors', icon: UserCheck },
     { id: 'comments', label: 'Comments & Citizen', icon: MessageSquare, badge: comments.length + submissions.length },
     { id: 'ads', label: 'Advertisements', icon: Megaphone },
     { id: 'analytics', label: 'Analytics & SEO', icon: BarChart3 },
     { id: 'ai', label: 'AI News Assistant', icon: Sparkles },
-    { id: 'security', label: 'Security & Roles', icon: Shield },
+    { id: 'security', label: 'Security Lock', icon: Shield },
     { id: 'settings', label: 'Settings & Backup', icon: Settings },
   ];
 
-  const filteredNews = articles.filter((a) => {
-    const q = searchTerm.trim().toLowerCase();
+  const filteredNews = [...articles]
+    .filter((a) => {
+      if (categoryFilter !== 'all' && a.category !== categoryFilter) return false;
+      if (statusFilter !== 'all' && a.status !== statusFilter) return false;
+      const q = searchTerm.trim().toLowerCase();
+      if (!q) return true;
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q) ||
+        a.authorName.toLowerCase().includes(q) ||
+        a.location.toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      if (sortBy === 'views') return (b.views || 0) - (a.views || 0);
+      const diff =
+        new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+      return sortBy === 'oldest' ? -diff : diff;
+    });
+
+  const filteredMediaItems = media.filter((m) => {
+    if (mediaSourceFilter === 'uploaded' && !m.url.startsWith('data:image/')) {
+      return false;
+    }
+    if (mediaSourceFilter === 'external' && m.url.startsWith('data:image/')) {
+      return false;
+    }
+    const q = mediaQuery.trim().toLowerCase();
     if (!q) return true;
     return (
-      a.title.toLowerCase().includes(q) ||
-      a.category.toLowerCase().includes(q) ||
-      a.authorName.toLowerCase().includes(q) ||
-      a.location.toLowerCase().includes(q)
+      m.title.toLowerCase().includes(q) ||
+      (m.altText || '').toLowerCase().includes(q) ||
+      (m.caption || '').toLowerCase().includes(q)
     );
   });
 
@@ -480,31 +554,31 @@ export function AdminPanel({
               </div>
             </div>
 
-            {/* 4 Essential KPI Cards */}
+            {/* Real Firestore KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {[
                 {
                   label: 'कुल लेख (Total Articles)',
                   val: articles.length.toLocaleString('en-IN'),
-                  sub: `${publishedCount} प्रकाशित · ${draftCount} ड्राफ्ट`,
+                  sub: `${publishedCount} प्रकाशित · ${draftCount} ड्राफ्ट · ${scheduledCount} शेड्यूल्ड`,
                   accent: 'text-[#0D1B3E] dark:text-white',
                 },
                 {
                   label: 'कुल पेज व्यूज़ (Page Views)',
                   val: totalViews.toLocaleString('en-IN'),
-                  sub: 'लाइव रीडर एंगेजमेंट',
+                  sub: `${alerts.filter((a) => a.active).length} सक्रिय ब्रेकिंग अलर्ट`,
                   accent: 'text-[#D90429]',
                 },
                 {
-                  label: 'पंजीकृत उपयोगकर्ता (Users)',
-                  val: Math.max(users.length, 1).toLocaleString('en-IN'),
-                  sub: `${reporters.length} सक्रिय रिपोर्टर्स`,
+                  label: 'मीडिया लाइब्रेरी एवं श्रेणियाँ',
+                  val: media.length.toLocaleString('en-IN'),
+                  sub: `${categories.filter((c) => c.enabled).length} श्रेणियाँ · ${reporters.length} रिपोर्टर्स`,
                   accent: 'text-[#1D3E8A] dark:text-sky-400',
                 },
                 {
-                  label: 'लंबित समीक्षा (Pending)',
+                  label: 'लंबित समीक्षा / उपयोगकर्ता',
                   val: String(pendingCount),
-                  sub: `${submissions.length} नागरिक रिपोर्टें`,
+                  sub: `${users.length} पाठक · ${submissions.length} नागरिक रिपोर्टें`,
                   accent: 'text-amber-600',
                 },
               ].map((kpi) => (
@@ -621,6 +695,40 @@ export function AdminPanel({
                     className="h-9 pl-9 pr-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[13px] dark:text-white"
                   />
                 </div>
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[12.5px] dark:text-white"
+                >
+                  <option value="all">सभी श्रेणियाँ</option>
+                  {categories.map((c) => (
+                    <option key={c.slug} value={c.slug}>
+                      {c.nameHi}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[12.5px] dark:text-white"
+                >
+                  <option value="all">सभी स्थिति</option>
+                  <option value="published">Published</option>
+                  <option value="draft">Draft</option>
+                  <option value="scheduled">Scheduled</option>
+                  <option value="pending">Pending</option>
+                </select>
+                <select
+                  value={sortBy}
+                  onChange={(e) =>
+                    setSortBy(e.target.value as 'newest' | 'oldest' | 'views')
+                  }
+                  className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[12.5px] dark:text-white"
+                >
+                  <option value="newest">नवीनतम पहले</option>
+                  <option value="oldest">पुरानी पहले</option>
+                  <option value="views">सर्वाधिक व्यूज़</option>
+                </select>
                 <button
                   type="button"
                   onClick={() => {
@@ -710,28 +818,44 @@ export function AdminPanel({
                         />
                       </td>
                       <td className="p-3 max-w-md">
-                        <p className="font-bold text-[#0D1B3E] dark:text-white line-clamp-1">
-                          {a.title}
-                        </p>
-                        <div className="flex flex-wrap gap-1.5 mt-1 text-[11px] text-slate-500">
-                          <span>{a.authorName}</span>
-                          <span>·</span>
-                          <span>{a.location}</span>
-                          {a.isFeatured && (
-                            <span className="text-[#0D1B3E] dark:text-sky-300 font-bold">
-                              [Featured]
-                            </span>
+                        <div className="flex items-center gap-2.5">
+                          {a.thumbnailUrl || a.imageUrl ? (
+                            <img
+                              src={a.thumbnailUrl || a.imageUrl}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-8 rounded object-cover shrink-0 bg-slate-200 dark:bg-slate-800"
+                            />
+                          ) : (
+                            <div className="w-12 h-8 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                              <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
+                            </div>
                           )}
-                          {a.isBreaking && (
-                            <span className="text-[#D90429] font-bold">
-                              [Breaking]
-                            </span>
-                          )}
-                          {a.isTrending && (
-                            <span className="text-amber-600 font-bold">
-                              [Top]
-                            </span>
-                          )}
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#0D1B3E] dark:text-white line-clamp-1">
+                              {a.title}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                              <span>{a.authorName}</span>
+                              <span>·</span>
+                              <span>{a.location}</span>
+                              {a.isFeatured && (
+                                <span className="text-[#0D1B3E] dark:text-sky-300 font-bold">
+                                  [Featured]
+                                </span>
+                              )}
+                              {a.isBreaking && (
+                                <span className="text-[#D90429] font-bold">
+                                  [Breaking]
+                                </span>
+                              )}
+                              {a.isTrending && (
+                                <span className="text-amber-600 font-bold">
+                                  [Top]
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="p-3 whitespace-nowrap font-semibold text-slate-700 dark:text-slate-200">
@@ -755,6 +879,16 @@ export function AdminPanel({
                       </td>
                       <td className="p-3 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1">
+                          {onPreviewArticle && (
+                            <button
+                              type="button"
+                              onClick={() => onPreviewArticle(a)}
+                              title="प्रीव्यू देखें"
+                              className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -786,16 +920,7 @@ export function AdminPanel({
                           </button>
                           <button
                             type="button"
-                            onClick={async () => {
-                              await removeArticle(a.id);
-                              await logAdminActivity(
-                                currentUser.uid,
-                                currentUser.email,
-                                'खबर हटाई गई',
-                                a.title
-                              );
-                              flash('समाचार हटा दिया गया।');
-                            }}
+                            onClick={() => setDeleteTarget(a)}
                             title="हटाएं"
                             className="p-1.5 rounded hover:bg-red-100 text-[#D90429]"
                           >
@@ -808,17 +933,77 @@ export function AdminPanel({
                 </tbody>
               </table>
             </div>
+
+            {/* In-App Delete Confirmation Modal (no window.confirm) */}
+            {deleteTarget && (
+              <div
+                className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setDeleteTarget(null);
+                }}
+              >
+                <div className="w-full max-w-md bg-white dark:bg-[#1E293B] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[16px] font-extrabold text-[#D90429]">
+                      समाचार हटाने की पुष्टि करें
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(null)}
+                      aria-label="बंद करें"
+                    >
+                      <X className="w-5 h-5 text-slate-400" />
+                    </button>
+                  </div>
+                  <p className="text-[13.5px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    क्या आप वाकई यह समाचार स्थायी रूप से हटाना चाहते हैं?
+                    <span className="block mt-1.5 font-bold text-[#0D1B3E] dark:text-white">
+                      “{deleteTarget.title}”
+                    </span>
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(null)}
+                      className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[13px] font-bold"
+                    >
+                      रद्द करें
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const target = deleteTarget;
+                        setDeleteTarget(null);
+                        await removeArticle(target.id);
+                        await logAdminActivity(
+                          currentUser.uid,
+                          currentUser.email,
+                          'खबर हटाई गई',
+                          target.title
+                        );
+                        flash('समाचार सफलतापूर्वक हटा दिया गया।');
+                      }}
+                      className="px-4 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] font-bold"
+                    >
+                      हाँ, हटाएं
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* 3. ADVANCED NEWS EDITOR */}
+        {/* 3. ADVANCED NEWS EDITOR (keyed by article ID so state always stays in sync!) */}
         {tab === 'editor' && (
           <AdminNewsEditor
+            key={editingArticle?.id || 'new-article'}
             initialArticle={editingArticle}
             categories={categories}
             reporters={reporters}
             mediaLibrary={media}
             onSave={handleSaveArticle}
+            onSaveMediaItem={saveMediaItem}
             onCancel={() => {
               setEditingArticle(null);
               setTab('news');
@@ -1098,9 +1283,37 @@ export function AdminPanel({
         {/* 6. MEDIA LIBRARY */}
         {tab === 'media' && (
           <div className="space-y-5">
-            <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
-              Media Library ({media.length})
-            </h1>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
+                Media Library ({filteredMediaItems.length} / {media.length})
+              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={mediaQuery}
+                    onChange={(e) => setMediaQuery(e.target.value)}
+                    placeholder="मीडिया खोजें..."
+                    className="h-9 pl-9 pr-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[13px] dark:text-white"
+                  />
+                </div>
+                <select
+                  value={mediaSourceFilter}
+                  onChange={(e) =>
+                    setMediaSourceFilter(
+                      e.target.value as 'all' | 'uploaded' | 'external'
+                    )
+                  }
+                  className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[12.5px] dark:text-white"
+                >
+                  <option value="all">सभी मीडिया</option>
+                  <option value="uploaded">कंप्रेस्ड अपलोड्स</option>
+                  <option value="external">स्टैटिक / HTTPS URLs</option>
+                </select>
+              </div>
+            </div>
+
             <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
               <input
                 type="text"
@@ -1113,7 +1326,7 @@ export function AdminPanel({
                 type="text"
                 value={newMediaUrl}
                 onChange={(e) => setNewMediaUrl(e.target.value)}
-                placeholder="इमेज URL पेस्ट करें..."
+                placeholder="सार्वजनिक HTTPS इमेज URL पेस्ट करें..."
                 className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
               />
               <button
@@ -1125,6 +1338,7 @@ export function AdminPanel({
                     title: newMediaTitle.trim() || 'संपादकीय छवि',
                     url: newMediaUrl.trim(),
                     type: 'image',
+                    altText: newMediaTitle.trim() || 'संपादकीय छवि',
                     uploadedAt: new Date().toISOString(),
                   });
                   setNewMediaTitle('');
@@ -1137,10 +1351,10 @@ export function AdminPanel({
               </button>
               <label className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#D90429] text-white text-[13px] font-bold cursor-pointer">
                 <Upload className="w-4 h-4" />
-                <span>फ़ाइल अपलोड (कंप्रेस)</span>
+                <span>फ़ाइल अपलोड (WebP)</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -1151,35 +1365,160 @@ export function AdminPanel({
               </label>
             </div>
             <p className="text-[12px] text-slate-500 dark:text-slate-400">
-              सुझाव: अपलोड की गई छवियां स्वतः WebP/JPEG में कंप्रेस होती हैं (Firestore दस्तावेज़ सुरक्षा सीमा ≤ 220 KB)। बड़े हाई-रिज़ॉल्यूशन फ़ोटो के लिए सीधे बाहरी HTTPS इमेज URL पेस्ट करें।
+              सुझाव: अपलोड की गई छवियां स्वतः WebP (1200×675 लक्ष्य) में कंप्रेस होती हैं (Firestore सुरक्षा सीमा ≤ 220 KB)। प्रकाशित खबरों में उपयोग हो रही छवियाँ गलती से डिलीट होने से सुरक्षित रहती हैं।
             </p>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-              {media.map((m) => (
-                <div
-                  key={m.id}
-                  className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden"
-                >
-                  <img
-                    src={m.url}
-                    alt={m.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full aspect-[4/3] object-cover"
-                  />
-                  <div className="p-3 flex items-center justify-between gap-2">
-                    <p className="text-[12.5px] font-bold text-[#0D1B3E] dark:text-white truncate">
-                      {m.title}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void removeMediaItem(m.id)}
-                      className="text-[#D90429] p-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+            {/* Media Metadata Editor Drawer */}
+            {editingMedia && (
+              <div className="bg-white dark:bg-[#1E293B] rounded-xl border-2 border-[#0D1B3E] p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[14px] font-extrabold text-[#0D1B3E] dark:text-white">
+                    मीडिया विवरण संपादित करें
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingMedia(null)}
+                    className="p-1 text-slate-400"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              ))}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={editingMedia.title}
+                    onChange={(e) =>
+                      setEditingMedia({ ...editingMedia, title: e.target.value })
+                    }
+                    placeholder="शीर्षक"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    value={editingMedia.altText || ''}
+                    onChange={(e) =>
+                      setEditingMedia({ ...editingMedia, altText: e.target.value })
+                    }
+                    placeholder="Alt Text"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                  />
+                  <input
+                    type="text"
+                    value={editingMedia.credit || ''}
+                    onChange={(e) =>
+                      setEditingMedia({ ...editingMedia, credit: e.target.value })
+                    }
+                    placeholder="क्रेडिट"
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await saveMediaItem(editingMedia);
+                      setEditingMedia(null);
+                      flash('मीडिया विवरण अपडेट किया गया।');
+                    }}
+                    className="px-4 py-1.5 rounded-lg bg-[#D90429] text-white text-[12.5px] font-bold"
+                  >
+                    सेव करें
+                  </button>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-[12.5px] font-bold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>नई इमेज से बदलें</span>
+                    <input
+                      type="file"
+                      accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          void handleImageFileUpload(f, editingMedia);
+                          setEditingMedia(null);
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+              {filteredMediaItems.map((m) => {
+                const usedByPublished = articles.filter(
+                  (a) =>
+                    a.status === 'published' &&
+                    (a.imageUrl === m.url || a.socialImageUrl === m.url)
+                );
+                return (
+                  <div
+                    key={m.id}
+                    className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col"
+                  >
+                    <div className="relative">
+                      <img
+                        src={m.url}
+                        alt={m.altText || m.title}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="w-full aspect-[4/3] object-cover bg-slate-100 dark:bg-slate-800"
+                      />
+                      {usedByPublished.length > 0 && (
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#0D1B3E]/85 text-white text-[10px] font-bold">
+                          {usedByPublished.length} लेख में उपयोग
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
+                      <div>
+                        <p className="text-[12.5px] font-bold text-[#0D1B3E] dark:text-white truncate">
+                          {m.title}
+                        </p>
+                        {(m.width || m.sizeBytes) && (
+                          <p className="text-[11px] text-slate-500 tabular-nums">
+                            {m.width && m.height ? `${m.width}×${m.height}` : ''}
+                            {m.width && m.sizeBytes ? ' · ' : ''}
+                            {m.sizeBytes ? formatFileSize(m.sizeBytes) : ''}
+                            {m.format ? ` · ${m.format.toUpperCase()}` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-end gap-1 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingMedia(m)}
+                          title="विवरण एडिट / इमेज बदलें"
+                          className="p-1 text-slate-500 hover:text-[#0D1B3E] dark:hover:text-white"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (usedByPublished.length > 0) {
+                              flash(
+                                `यह छवि ${usedByPublished.length} प्रकाशित लेख ("${usedByPublished[0].title.slice(
+                                  0,
+                                  40
+                                )}...") में उपयोग हो रही है, इसलिए इसे नहीं हटाया जा सकता।`
+                              );
+                              return;
+                            }
+                            void removeMediaItem(m.id);
+                            flash('मीडिया आइटम हटा दिया गया।');
+                          }}
+                          title="हटाएं"
+                          className="text-[#D90429] p-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -1628,9 +1967,19 @@ export function AdminPanel({
         {/* 11. ANALYTICS & SEO */}
         {tab === 'analytics' && (
           <div className="space-y-5 max-w-4xl">
-            <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
-              Analytics, Traffic & SEO Health
-            </h1>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
+                Analytics, Traffic & SEO Health
+              </h1>
+              <button
+                type="button"
+                onClick={handleDownloadLiveSitemap}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[13px] font-bold transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                <span>लाइव sitemap.xml डाउनलोड करें</span>
+              </button>
+            </div>
             <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
               <h2 className="text-[16px] font-extrabold text-[#0D1B3E] dark:text-white">
                 श्रेणीवार पठनीयता (Category Views Breakdown)
@@ -1739,119 +2088,36 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* 13. SECURITY & ROLES */}
+        {/* 13. SINGLE-OWNER SECURITY LOCK & USERS */}
         {tab === 'security' && (
           <div className="space-y-6 max-w-4xl">
             <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
-              Security, Team Roles (RBAC) & Users
+              सख्त एकल-एडमिन सुरक्षा लॉक (Single-Owner Security)
             </h1>
 
-            {staffRole === 'Super Admin' && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!newStaffUid.trim() || !newStaffEmail.trim()) return;
-                  await saveAdminRole({
-                    uid: newStaffUid.trim(),
-                    email: newStaffEmail.trim(),
-                    name: newStaffName.trim() || undefined,
-                    role: newStaffRole,
-                    active: true,
-                  });
-                  setNewStaffUid('');
-                  setNewStaffEmail('');
-                  setNewStaffName('');
-                  void refreshAdminMeta();
-                  flash('टीम सदस्य की भूमिका सुरक्षित रूप से सहेजी गई।');
-                }}
-                className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5"
-              >
-                <input
-                  type="text"
-                  required
-                  value={newStaffUid}
-                  onChange={(e) => setNewStaffUid(e.target.value)}
-                  placeholder="Firebase User UID"
-                  className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-                />
-                <input
-                  type="email"
-                  required
-                  value={newStaffEmail}
-                  onChange={(e) => setNewStaffEmail(e.target.value)}
-                  placeholder="Staff Email"
-                  className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-                />
-                <input
-                  type="text"
-                  value={newStaffName}
-                  onChange={(e) => setNewStaffName(e.target.value)}
-                  placeholder="नाम"
-                  className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-                />
-                <select
-                  value={newStaffRole}
-                  onChange={(e) =>
-                    setNewStaffRole(e.target.value as AdminStaffRole)
-                  }
-                  className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-                >
-                  {STAFF_ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="submit"
-                  className="px-3 py-2 rounded-lg bg-[#D90429] text-white font-bold text-[12.5px]"
-                >
-                  रोल दें
-                </button>
-              </form>
-            )}
-
-            <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700">
-              <div className="p-4 flex items-center justify-between">
-                <div>
-                  <p className="font-bold text-[#0D1B3E] dark:text-white">
-                    {currentUser.email}
-                  </p>
-                  <p className="text-[12px] text-emerald-600 font-semibold">
-                    {staffRole} (सक्रिय सत्र)
-                  </p>
-                </div>
-                <span className="text-[11px] font-mono text-slate-400">
-                  {currentUser.uid}
-                </span>
+            <div className="bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-900 p-5 space-y-2">
+              <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-extrabold text-[15px]">
+                <Lock className="w-5 h-5" />
+                <span>अधिकतम सुरक्षा मोड सक्रिय — केवल एकमात्र सत्यापित सुपर एडमिन</span>
               </div>
-              {adminRoles.map((ar) => (
-                <div
-                  key={ar.uid}
-                  className="p-4 flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <p className="font-bold text-[#0D1B3E] dark:text-white">
-                      {ar.name || ar.email}
-                    </p>
-                    <p className="text-[12px] text-slate-500">
-                      {ar.email} · <strong>{ar.role}</strong>
-                    </p>
-                  </div>
-                  {staffRole === 'Super Admin' && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await removeAdminRole(ar.uid);
-                        void refreshAdminMeta();
-                      }}
-                      className="p-1.5 text-[#D90429]"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
+              <p className="text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                Firebase Authentication और सर्वर-साइड Cloud Firestore Security Rules दोनों स्तरों पर यह पोर्टल सख्ती से केवल{' '}
+                <strong>{SUPER_ADMIN_EMAIL}</strong> (Verified Email) के लिए लॉक किया गया है। कोई अन्य ईमेल या अनधिकृत स्क्रिप्ट Admin Panel में प्रवेश या डेटाबेस में बदलाव नहीं कर सकती।
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between">
+              <div>
+                <p className="font-bold text-[#0D1B3E] dark:text-white">
+                  {currentUser.email}
+                </p>
+                <p className="text-[12px] text-emerald-600 font-semibold">
+                  Super Admin (सत्यापित एकमात्र स्वामी · सक्रिय सत्र)
+                </p>
+              </div>
+              <span className="text-[11px] font-mono text-slate-400">
+                {currentUser.uid}
+              </span>
             </div>
 
             {/* Registered Readers Summary */}
@@ -1861,22 +2127,26 @@ export function AdminPanel({
                 <span>पंजीकृत पाठक ({users.length})</span>
               </h2>
               <div className="divide-y divide-slate-100 dark:divide-slate-700 text-[13px]">
-                {users.map((u) => (
-                  <div
-                    key={u.uid}
-                    className="py-2.5 flex items-center justify-between"
-                  >
-                    <div>
-                      <p className="font-bold text-[#0D1B3E] dark:text-white">
-                        {u.displayName}
-                      </p>
-                      <p className="text-[11.5px] text-slate-500">
-                        {u.email} · बुकमार्क्स: {u.bookmarks?.length || 0} · न्यूज़लेटर:{' '}
-                        {u.newsletterSubscribed ? 'हाँ' : 'नहीं'}
-                      </p>
+                {users.length === 0 ? (
+                  <p className="py-3 text-slate-500">अभी कोई पाठक पंजीकृत नहीं है।</p>
+                ) : (
+                  users.map((u) => (
+                    <div
+                      key={u.uid}
+                      className="py-2.5 flex items-center justify-between"
+                    >
+                      <div>
+                        <p className="font-bold text-[#0D1B3E] dark:text-white">
+                          {u.displayName}
+                        </p>
+                        <p className="text-[11.5px] text-slate-500">
+                          {u.email} · बुकमार्क्स: {u.bookmarks?.length || 0} · न्यूज़लेटर:{' '}
+                          {u.newsletterSubscribed ? 'हाँ' : 'नहीं'}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -1886,7 +2156,7 @@ export function AdminPanel({
         {tab === 'settings' && (
           <div className="space-y-5 max-w-3xl">
             <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
-              Website Settings & Backup
+              Website Settings, Trust Info, Analytics & Backup
             </h1>
             <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1952,6 +2222,108 @@ export function AdminPanel({
                       })
                     }
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12.5px] font-bold mb-1">
+                    प्रधान संपादक (Editor Name)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftSettings.editorName || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        editorName: e.target.value,
+                      })
+                    }
+                    placeholder="उदा. प्रांजल चंद्राकर"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12.5px] font-bold mb-1">
+                    कार्यालय पता (Office Address)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftSettings.officeAddress || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        officeAddress: e.target.value,
+                      })
+                    }
+                    placeholder="महासमुंद / रायपुर, छत्तीसगढ़"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12.5px] font-bold mb-1">
+                    शिकायत निवारण अधिकारी (Grievance Officer)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftSettings.grievanceOfficer || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        grievanceOfficer: e.target.value,
+                      })
+                    }
+                    placeholder="संपादकीय शिकायत प्रकोष्ठ"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12.5px] font-bold mb-1">
+                    शिकायत निवारण ईमेल (Grievance Email)
+                  </label>
+                  <input
+                    type="email"
+                    value={draftSettings.grievanceEmail || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        grievanceEmail: e.target.value,
+                      })
+                    }
+                    placeholder={draftSettings.contactEmail}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12.5px] font-bold mb-1">
+                    Google Analytics 4 ID (वैकल्पिक, उदा. G-XXXXXXXXXX)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftSettings.gaMeasurementId || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        gaMeasurementId: e.target.value,
+                      })
+                    }
+                    placeholder="G-XXXXXXXXXX"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] font-mono dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12.5px] font-bold mb-1">
+                    Google Search Console Verification Code
+                  </label>
+                  <input
+                    type="text"
+                    value={draftSettings.gscVerificationCode || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        gscVerificationCode: e.target.value,
+                      })
+                    }
+                    placeholder="google-site-verification content token"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] font-mono dark:text-white"
                   />
                 </div>
               </div>

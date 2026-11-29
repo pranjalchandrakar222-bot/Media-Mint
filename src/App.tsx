@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { X } from 'lucide-react';
 import {
   auth,
+  isAuthorizedAdmin,
   logoutUser,
   signInWithGoogle,
-  SUPER_ADMIN_EMAIL,
 } from './firebase';
 import {
   CG_ALL_33_DISTRICTS,
@@ -20,7 +19,6 @@ import {
   PORTAL_IMAGES,
 } from './data/seedCatalog';
 import {
-  checkAdminRole,
   fetchUserProfile,
   makeSafeId,
   postComment,
@@ -51,6 +49,15 @@ import type {
   UserProfile,
 } from './types/cms';
 import { playAlertChime } from './utils/formatters';
+import { applyRouteSeo } from './utils/seoManager';
+import {
+  initAnalyticsAndSearchConsole,
+  trackArticleView,
+  trackCategoryView,
+  trackPageView,
+  trackSearch,
+} from './services/analyticsService';
+import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
 import { PortalHeader } from './components/PortalHeader';
 import { BreakingTicker } from './components/BreakingTicker';
 import { HomePortal } from './components/HomePortal';
@@ -58,6 +65,7 @@ import { ArticleDetailPage } from './components/ArticleDetailPage';
 import { CategoryArchivePage } from './components/CategoryArchivePage';
 import { PortalFooter } from './components/PortalFooter';
 import type { InfoPageType } from './components/PortalFooter';
+import { TrustInfoPage } from './components/TrustInfoPage';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import {
   AlertDrawer,
@@ -67,8 +75,18 @@ import {
 } from './components/PortalModals';
 import { fetchOptionalCorsRssArticles } from './services/rssService';
 import { BreakingToast } from './components/BreakingToast';
-import { AdminLoginPage } from './components/admin/AdminLoginPage';
-import { AdminPanel } from './components/admin/AdminPanel';
+import { PWAStatusBanners } from './components/PWAStatusBanners';
+
+const AdminLoginPage = lazy(() =>
+  import('./components/admin/AdminLoginPage').then((m) => ({
+    default: m.AdminLoginPage,
+  }))
+);
+const AdminPanel = lazy(() =>
+  import('./components/admin/AdminPanel').then((m) => ({
+    default: m.AdminPanel,
+  }))
+);
 
 type RouteState =
   | { page: 'home' }
@@ -78,7 +96,45 @@ type RouteState =
   | { page: 'category'; slug: string; subcategory?: string }
   | { page: 'video' }
   | { page: 'search' }
-  | { page: 'bookmarks' };
+  | { page: 'bookmarks' }
+  | { page: 'info'; infoPage: InfoPageType };
+
+const INFO_PATH_BY_TYPE: Record<InfoPageType, string> = {
+  about: '/about',
+  contact: '/contact',
+  privacy: '/privacy-policy',
+  terms: '/terms',
+  disclaimer: '/disclaimer',
+  editorial: '/editorial-policy',
+  corrections: '/corrections-policy',
+  grievance: '/grievance',
+  advertise: '/advertise',
+};
+
+const INFO_TYPE_BY_PATH: Record<string, InfoPageType> = {
+  '/about': 'about',
+  '/contact': 'contact',
+  '/privacy-policy': 'privacy',
+  '/privacy': 'privacy',
+  '/terms': 'terms',
+  '/disclaimer': 'disclaimer',
+  '/editorial-policy': 'editorial',
+  '/corrections-policy': 'corrections',
+  '/grievance': 'grievance',
+  '/advertise': 'advertise',
+};
+
+const INFO_META_TITLES: Record<InfoPageType, string> = {
+  about: 'हमारे बारे में (About Us)',
+  contact: 'संपर्क करें (Contact Us)',
+  privacy: 'गोपनीयता नीति (Privacy Policy)',
+  terms: 'नियम एवं शर्तें (Terms & Conditions)',
+  disclaimer: 'अस्वीकरण (Disclaimer)',
+  editorial: 'संपादकीय नीति (Editorial Policy)',
+  corrections: 'सुधार नीति (Corrections Policy)',
+  grievance: 'शिकायत निवारण (Grievance Redressal)',
+  advertise: 'विज्ञापन दें (Advertise With Us)',
+};
 
 function parsePathname(pathname: string, search: string): RouteState {
   const clean = pathname.replace(/\/+$/, '') || '/';
@@ -89,6 +145,9 @@ function parsePathname(pathname: string, search: string): RouteState {
   if (clean === '/video') return { page: 'video' };
   if (clean === '/search') return { page: 'search' };
   if (clean === '/bookmarks') return { page: 'bookmarks' };
+  if (INFO_TYPE_BY_PATH[clean]) {
+    return { page: 'info', infoPage: INFO_TYPE_BY_PATH[clean] };
+  }
   if (clean.startsWith('/news/')) {
     const articleId = decodeURIComponent(clean.slice('/news/'.length));
     if (articleId) return { page: 'article', articleId };
@@ -101,9 +160,9 @@ function parsePathname(pathname: string, search: string): RouteState {
   return { page: 'home' };
 }
 
-function loadLocalBookmarks(): string[] {
+function loadLocalStringArray(key: string): string[] {
   try {
-    const raw = localStorage.getItem('mmn_bookmarks');
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
@@ -133,7 +192,14 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [staffRole, setStaffRole] = useState<AdminStaffRole>('Editor');
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [localBookmarks, setLocalBookmarks] = useState<string[]>(loadLocalBookmarks);
+  const [localBookmarks, setLocalBookmarks] = useState<string[]>(() =>
+    loadLocalStringArray('mmn_bookmarks')
+  );
+  const [recentArticleIds, setRecentArticleIds] = useState<string[]>(() =>
+    loadLocalStringArray('mmn_recent_articles')
+  );
+  const { isOffline, updateAvailable, applyUpdate, dismissUpdate } =
+    useServiceWorkerUpdate();
 
   // Firestore synced collections (null = not yet populated in Firestore, fall back to DEFAULT_*)
   const [dbArticles, setDbArticles] = useState<Article[]>([]);
@@ -173,7 +239,6 @@ export default function App() {
   );
   const [correctionArticle, setCorrectionArticle] = useState<Article | null>(null);
   const [videoArticle, setVideoArticle] = useState<Article | null>(null);
-  const [infoModal, setInfoModal] = useState<InfoPageType | null>(null);
 
   const autoSeededRef = useRef(false);
   const seenAlertIdsRef = useRef<Set<string>>(new Set());
@@ -222,23 +287,11 @@ export default function App() {
         return;
       }
 
-      const isSuperAdmin =
-        user.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() &&
-        Boolean(user.emailVerified);
-
-      if (isSuperAdmin) {
-        setIsAdmin(true);
-        setStaffRole('Super Admin');
-      } else {
-        const record = await checkAdminRole(user.uid);
-        if (record && record.active) {
-          setIsAdmin(true);
-          setStaffRole(record.role);
-        } else {
-          setIsAdmin(false);
-          setStaffRole('Editor');
-        }
-      }
+      // ULTRA-STRICT SINGLE-OWNER ADMIN LOCK:
+      // Only verified pranjalchandrakar222@gmail.com can access Admin CMS.
+      const authorized = isAuthorizedAdmin(user);
+      setIsAdmin(authorized);
+      setStaffRole(authorized ? 'Super Admin' : 'Editor');
 
       const existing = await fetchUserProfile(user.uid);
       if (existing) {
@@ -385,12 +438,12 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [activeToast]);
 
-  // Effective live collections (Firestore primary; upgrades stale agency-watermarked or duplicate seed images automatically)
+  // Effective live collections (Firestore ALWAYS takes precedence over seed images!
+  // Only legacy removed competitor-clipping paths are sanitized.)
   const cmsArticles = useMemo(() => {
     if (dbArticles.length === 0) return DEFAULT_ARTICLES;
 
     const seedById = new Map(DEFAULT_ARTICLES.map((a) => [a.id, a]));
-    const knownPortalImageSet = new Set<string>(Object.values(PORTAL_IMAGES));
     const removedAgencyImages = new Set<string>([
       '/assets/aistudio/image_459e7859.png',
       '/assets/aistudio/image_6c7a15d9.png',
@@ -398,31 +451,13 @@ export default function App() {
     ]);
 
     const normalizedDb = dbArticles.map((art) => {
-      const seed = seedById.get(art.id);
-      if (!seed) {
-        if (art.imageUrl && removedAgencyImages.has(art.imageUrl)) {
-          return {
-            ...art,
-            imageUrl: PORTAL_IMAGES.mahasamundWorkers,
-            imageCredit: 'MediaMintNews ब्यूरो',
-          };
-        }
-        return art;
-      }
-
       const img = art.imageUrl || '';
-      const hasRemovedAgencyImage = Boolean(img) && removedAgencyImages.has(img);
-      const hasOldDuplicateSeedImage =
-        Boolean(img) &&
-        img !== seed.imageUrl &&
-        knownPortalImageSet.has(img);
-
-      if (hasRemovedAgencyImage || hasOldDuplicateSeedImage) {
+      if (img && removedAgencyImages.has(img)) {
+        const seed = seedById.get(art.id);
         return {
           ...art,
-          imageUrl: seed.imageUrl,
-          imageCaption: seed.imageCaption || art.imageCaption,
-          imageCredit: seed.imageCredit || art.imageCredit,
+          imageUrl: seed?.imageUrl || PORTAL_IMAGES.mahasamundWorkers,
+          imageCredit: seed?.imageCredit || 'MediaMintNews ब्यूरो',
         };
       }
       return art;
@@ -438,6 +473,7 @@ export default function App() {
     }
     return normalizedDb;
   }, [dbArticles]);
+
   const allPublicArticles = useMemo(() => {
     const ids = new Set(cmsArticles.map((a) => a.id));
     return [...cmsArticles, ...wireArticles.filter((w) => !ids.has(w.id))];
@@ -464,29 +500,144 @@ export default function App() {
   const breakingAlerts =
     dbAlerts.length > 0 ? dbAlerts : DEFAULT_BREAKING_ALERTS;
 
-  // Keep browser tab title consistently synced with MediaMintNews branding across routes
+  const recentArticles = useMemo(() => {
+    const combinedIds = Array.from(
+      new Set([...(userProfile?.readingHistory || []), ...recentArticleIds])
+    );
+    const map = new Map(
+      allPublicArticles
+        .filter((a) => a.status === 'published')
+        .map((a) => [a.id, a])
+    );
+    return combinedIds
+      .map((id) => map.get(id))
+      .filter((a): a is Article => Boolean(a))
+      .slice(0, 6);
+  }, [userProfile?.readingHistory, recentArticleIds, allPublicArticles]);
+
+  // Initialize optional GA4 & Google Search Console verification tag
+  useEffect(() => {
+    initAnalyticsAndSearchConsole({
+      gaMeasurementId: settings.gaMeasurementId,
+      gscVerificationCode: settings.gscVerificationCode,
+    });
+  }, [settings.gaMeasurementId, settings.gscVerificationCode]);
+
+  // Dynamic per-route SEO, canonical URL, Open Graph, Twitter Card, JSON-LD & page_view tracking
   useEffect(() => {
     const brand = settings.siteName?.trim() || 'MediaMintNews';
+    const defaultDesc =
+      'MediaMintNews — छत्तीसगढ़, देश, दुनिया, राजनीति, बिजनेस, खेल, टेक्नोलॉजी और ताज़ा ब्रेकिंग न्यूज़ का विश्वसनीय हिंदी डिजिटल न्यूज़ पोर्टल।';
+
     if (route.page === 'home') {
-      document.title = brand;
+      applyRouteSeo({
+        title: `${brand} — हिंदी समाचार | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें`,
+        description: defaultDesc,
+        canonicalPath: '/',
+        ogType: 'website',
+        settings,
+      });
+      trackPageView('/', brand);
     } else if (route.page === 'admin_login') {
-      document.title = `Admin Login | ${brand}`;
+      applyRouteSeo({
+        title: `Admin Login | ${brand}`,
+        description: `${brand} Admin CMS Login`,
+        canonicalPath: '/admin/login',
+        noIndex: true,
+        settings,
+      });
     } else if (route.page === 'admin') {
-      document.title = `Admin CMS | ${brand}`;
+      applyRouteSeo({
+        title: `Admin CMS | ${brand}`,
+        description: `${brand} Admin Content Management System`,
+        canonicalPath: '/admin',
+        noIndex: true,
+        settings,
+      });
     } else if (route.page === 'article') {
       const art = allPublicArticles.find((a) => a.id === route.articleId);
-      document.title = art ? `${art.seoTitle || art.title} | ${brand}` : brand;
+      const cat = art ? categories.find((c) => c.slug === art.category) : null;
+      const rawArtTitle = art ? (art.seoTitle || art.title).trim() : '';
+      const title = art
+        ? rawArtTitle.toLowerCase().includes(brand.toLowerCase())
+          ? rawArtTitle
+          : `${rawArtTitle} | ${brand}`
+        : brand;
+      const description = art
+        ? art.seoDescription || art.subheadline || art.summary || defaultDesc
+        : defaultDesc;
+      const path = `/news/${encodeURIComponent(route.articleId)}`;
+      applyRouteSeo({
+        title,
+        description,
+        canonicalPath: path,
+        ogType: 'article',
+        article: art || null,
+        category: cat || null,
+        settings,
+      });
+      trackPageView(path, title);
+      if (art) {
+        trackArticleView(art.id, art.category, art.title);
+      }
     } else if (route.page === 'category') {
-      const cat = categories.find((c) => c.slug === route.slug);
-      document.title = cat ? `${cat.nameHi} | ${brand}` : brand;
+      const cat = categories.find((c) => c.slug === route.slug) || null;
+      const title = cat
+        ? `${cat.nameHi}${route.subcategory ? ` - ${route.subcategory}` : ''} | ${brand}`
+        : `${route.slug} | ${brand}`;
+      const description =
+        cat?.description ||
+        `${brand} पर ${cat?.nameHi || route.slug} की ताज़ा और विश्वसनीय हिंदी खबरें पढ़ें।`;
+      const path = `/category/${encodeURIComponent(route.slug)}`;
+      applyRouteSeo({
+        title,
+        description,
+        canonicalPath: path,
+        ogType: 'website',
+        category: cat,
+        settings,
+      });
+      trackPageView(path, title);
+      trackCategoryView(route.slug, route.subcategory);
+    } else if (route.page === 'info') {
+      const label = INFO_META_TITLES[route.infoPage] || brand;
+      const path = INFO_PATH_BY_TYPE[route.infoPage] || '/about';
+      const title = `${label} | ${brand}`;
+      applyRouteSeo({
+        title,
+        description: `${brand} — ${label}`,
+        canonicalPath: path,
+        ogType: 'website',
+        settings,
+      });
+      trackPageView(path, title);
     } else if (route.page === 'video') {
-      document.title = `वीडियो न्यूज़ | ${brand}`;
+      applyRouteSeo({
+        title: `वीडियो न्यूज़ | ${brand}`,
+        description: `${brand} वीडियो न्यूज़, ग्राउंड रिपोर्ट और विशेष बुलेटिन।`,
+        canonicalPath: '/video',
+        settings,
+      });
+      trackPageView('/video', `वीडियो न्यूज़ | ${brand}`);
     } else if (route.page === 'search') {
-      document.title = `खोजें | ${brand}`;
+      applyRouteSeo({
+        title: `खोजें | ${brand}`,
+        description: `${brand} पर हिंदी समाचार खोजें।`,
+        canonicalPath: '/search',
+        noIndex: true,
+        settings,
+      });
+      trackSearch(searchQuery);
     } else if (route.page === 'bookmarks') {
-      document.title = `सेव खबरें | ${brand}`;
+      applyRouteSeo({
+        title: `सेव खबरें | ${brand}`,
+        description: `${brand} पर आपकी सेव की गई खबरें।`,
+        canonicalPath: '/bookmarks',
+        noIndex: true,
+        settings,
+      });
     }
-  }, [route, settings.siteName, allPublicArticles, categories]);
+  }, [route, settings, allPublicArticles, categories, searchQuery]);
 
   const bookmarks = userProfile?.bookmarks ?? localBookmarks;
 
@@ -507,6 +658,17 @@ export default function App() {
       navigateTo(`/news/${encodeURIComponent(article.id)}`, {
         page: 'article',
         articleId: article.id,
+      });
+
+      // Persist recently viewed articles locally for all readers
+      setRecentArticleIds((prev) => {
+        const next = [article.id, ...prev.filter((id) => id !== article.id)].slice(0, 12);
+        try {
+          localStorage.setItem('mmn_recent_articles', JSON.stringify(next));
+        } catch {
+          // Ignore storage error
+        }
+        return next;
       });
 
       // Record reading history for logged-in readers
@@ -530,6 +692,14 @@ export default function App() {
       }
     },
     [currentUser, userProfile, isAdmin, dbArticles, navigateTo]
+  );
+
+  const handleOpenInfoPage = useCallback(
+    (infoPage: InfoPageType) => {
+      const path = INFO_PATH_BY_TYPE[infoPage] || '/about';
+      navigateTo(path, { page: 'info', infoPage });
+    },
+    [navigateTo]
   );
 
   const handleSelectCategory = useCallback(
@@ -688,25 +858,16 @@ export default function App() {
     }
   };
 
+  const adminFallback = (
+    <div className="min-h-screen flex items-center justify-center bg-[#0D1B3E] text-white text-sm font-bold">
+      MediaMintNews Admin CMS लोड हो रहा है...
+    </div>
+  );
+
   // ROUTE 1: Dedicated /admin/login page
   if (route.page === 'admin_login') {
     return (
-      <AdminLoginPage
-        currentUser={currentUser}
-        isAdmin={isAdmin}
-        authLoading={authLoading}
-        onGoogleLogin={handleGoogleLogin}
-        onLogout={handleLogout}
-        onBackToSite={() => navigateTo('/', { page: 'home' })}
-        onEnterAdmin={() => navigateTo('/admin', { page: 'admin' })}
-      />
-    );
-  }
-
-  // ROUTE 2: Protected /admin CMS Panel
-  if (route.page === 'admin') {
-    if (authLoading || !currentUser || !isAdmin) {
-      return (
+      <Suspense fallback={adminFallback}>
         <AdminLoginPage
           currentUser={currentUser}
           isAdmin={isAdmin}
@@ -716,24 +877,46 @@ export default function App() {
           onBackToSite={() => navigateTo('/', { page: 'home' })}
           onEnterAdmin={() => navigateTo('/admin', { page: 'admin' })}
         />
+      </Suspense>
+    );
+  }
+
+  // ROUTE 2: Protected /admin CMS Panel
+  if (route.page === 'admin') {
+    if (authLoading || !currentUser || !isAdmin) {
+      return (
+        <Suspense fallback={adminFallback}>
+          <AdminLoginPage
+            currentUser={currentUser}
+            isAdmin={isAdmin}
+            authLoading={authLoading}
+            onGoogleLogin={handleGoogleLogin}
+            onLogout={handleLogout}
+            onBackToSite={() => navigateTo('/', { page: 'home' })}
+            onEnterAdmin={() => navigateTo('/admin', { page: 'admin' })}
+          />
+        </Suspense>
       );
     }
 
     return (
-      <AdminPanel
-        currentUser={currentUser}
-        staffRole={staffRole}
-        articles={cmsArticles}
-        alerts={breakingAlerts}
-        categories={categories}
-        reporters={reporters}
-        ads={ads}
-        media={media}
-        comments={dbComments}
-        settings={settings}
-        onBackToSite={() => navigateTo('/', { page: 'home' })}
-        onLogout={handleLogout}
-      />
+      <Suspense fallback={adminFallback}>
+        <AdminPanel
+          currentUser={currentUser}
+          staffRole={staffRole}
+          articles={cmsArticles}
+          alerts={breakingAlerts}
+          categories={categories}
+          reporters={reporters}
+          ads={ads}
+          media={media}
+          comments={dbComments}
+          settings={settings}
+          onBackToSite={() => navigateTo('/', { page: 'home' })}
+          onPreviewArticle={handleOpenArticle}
+          onLogout={handleLogout}
+        />
+      </Suspense>
     );
   }
 
@@ -768,6 +951,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col bg-[#F4F6FA] dark:bg-[#0B1120] text-[#0D1B3E] dark:text-slate-100 transition-colors">
+      <PWAStatusBanners
+        isOffline={isOffline}
+        updateAvailable={updateAvailable}
+        onApplyUpdate={applyUpdate}
+        onDismissUpdate={dismissUpdate}
+      />
+
       <PortalHeader
         settings={settings}
         categories={categories}
@@ -799,7 +989,7 @@ export default function App() {
           setCorrectionArticle(null);
           setCitizenOpen(true);
         }}
-        onOpenInfoPage={(page) => setInfoModal(page)}
+        onOpenInfoPage={handleOpenInfoPage}
       />
 
       <BreakingTicker
@@ -812,6 +1002,7 @@ export default function App() {
         {route.page === 'home' && (
           <HomePortal
             articles={allPublicArticles}
+            recentArticles={recentArticles}
             categories={categories}
             ads={ads}
             settings={settings}
@@ -824,7 +1015,7 @@ export default function App() {
               setCorrectionArticle(null);
               setCitizenOpen(true);
             }}
-            onOpenAdvertise={() => setInfoModal('advertise')}
+            onOpenAdvertise={() => handleOpenInfoPage('advertise')}
             onSubscribeNewsletter={handleSubscribeNewsletter}
           />
         )}
@@ -849,7 +1040,7 @@ export default function App() {
               setCorrectionArticle(art);
               setCitizenOpen(true);
             }}
-            onOpenAdvertise={() => setInfoModal('advertise')}
+            onOpenAdvertise={() => handleOpenInfoPage('advertise')}
             onRequestLogin={() => setAuthModalOpen(true)}
           />
         )}
@@ -874,7 +1065,20 @@ export default function App() {
             onPlayVideo={(art) => setVideoArticle(art)}
             onSelectCategory={handleSelectCategory}
             onSearchChange={setSearchQuery}
-            onOpenAdvertise={() => setInfoModal('advertise')}
+            onOpenAdvertise={() => handleOpenInfoPage('advertise')}
+          />
+        )}
+
+        {route.page === 'info' && (
+          <TrustInfoPage
+            page={route.infoPage}
+            settings={settings}
+            onBack={() => navigateTo('/', { page: 'home' })}
+            onOpenCitizen={() => {
+              setCitizenMode('citizen_news');
+              setCorrectionArticle(null);
+              setCitizenOpen(true);
+            }}
           />
         )}
       </main>
@@ -889,7 +1093,7 @@ export default function App() {
           setCorrectionArticle(null);
           setCitizenOpen(true);
         }}
-        onOpenInfoPage={(page) => setInfoModal(page)}
+        onOpenInfoPage={handleOpenInfoPage}
       />
 
       <MobileBottomNav
@@ -956,176 +1160,6 @@ export default function App() {
         onOpenBookmarks={() => navigateTo('/bookmarks', { page: 'bookmarks' })}
         onOpenAdmin={handleOpenAdminRoute}
       />
-
-      {/* Institutional & Google AdSense Compliance Modal */}
-      {infoModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setInfoModal(null);
-          }}
-        >
-          <div className="w-full max-w-lg max-h-[85vh] flex flex-col bg-white dark:bg-[#1E293B] rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-[#0D1B3E] text-white flex items-center justify-between shrink-0">
-              <h2 className="text-[17px] font-extrabold">
-                {infoModal === 'about'
-                  ? 'MediaMintNews — हमारे बारे में (About Us)'
-                  : infoModal === 'advertise'
-                  ? 'MediaMintNews पर विज्ञापन दें'
-                  : infoModal === 'privacy'
-                  ? 'गोपनीयता नीति (Privacy Policy)'
-                  : infoModal === 'disclaimer'
-                  ? 'अस्वीकरण (Disclaimer)'
-                  : infoModal === 'terms'
-                  ? 'नियम एवं शर्तें (Terms & Conditions)'
-                  : infoModal === 'editorial'
-                  ? 'संपादकीय एवं फैक्ट-चेक नीति'
-                  : 'संपर्क एवं शिकायत निवारण (Contact Us)'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setInfoModal(null)}
-                aria-label="बंद करें"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3 text-[14px] text-slate-600 dark:text-slate-300 leading-relaxed overflow-y-auto">
-              {infoModal === 'about' && (
-                <>
-                  <p>
-                    <strong>MediaMintNews — “हर खबर, एक नई नज़र”</strong>{' '}
-                    छत्तीसगढ़ (महासमुंद, रायपुर, बिलासपुर, दुर्ग, बस्तर) सहित देश
-                    और दुनिया की निष्पक्ष, तेज़ और प्रमाणिक हिंदी पत्रकारिता का
-                    स्वतंत्र डिजिटल समाचार मंच है।
-                  </p>
-                  <p>
-                    हमारी संपादकीय टीम स्थानीय जनसमस्याओं, राष्ट्रीय नीतियों,
-                    अर्थव्यवस्था, शिक्षा, सरकारी नौकरी, खेल और विज्ञान से जुड़ी
-                    मौलिक व तथ्य-आधारित खबरें सरल हिंदी में प्रस्तुत करती है।
-                  </p>
-                  <p>
-                    <strong>प्रधान संपादक:</strong> प्रांजल चंद्राकर ·{' '}
-                    <strong>संपादकीय मुख्यालय:</strong> महासमुंद एवं रायपुर,
-                    छत्तीसगढ़
-                  </p>
-                </>
-              )}
-              {infoModal === 'privacy' && (
-                <>
-                  <p>
-                    MediaMintNews अपने पाठकों की निजता का पूर्ण सम्मान करता है।
-                    यह गोपनीयता नीति बताती है कि हमारी वेबसाइट पर किस प्रकार की
-                    जानकारी एकत्र की जाती है और उसका उपयोग कैसे होता है।
-                  </p>
-                  <p>
-                    <strong>कुकीज़ और Google AdSense विज्ञापन:</strong> Google सहित
-                    तृतीय-पक्ष विज्ञापन प्रदाता पाठकों को उनकी रुचि के अनुसार
-                    प्रासंगिक विज्ञापन दिखाने हेतु कुकीज़ (DART Cookie) का उपयोग
-                    कर सकते हैं। पाठक Google Ads Settings पर जाकर पर्सनलाइज्ड
-                    विज्ञापन कभी भी बंद कर सकते हैं।
-                  </p>
-                  <p>
-                    <strong>लॉगिन एवं बुकमार्क डेटा:</strong> यदि आप Google
-                    साइन-इन द्वारा बुकमार्क, न्यूज़लेटर या टिप्पणी सेवा का उपयोग
-                    करते हैं, तो आपका नाम व ईमेल केवल आपकी प्रोफ़ाइल सुविधा के
-                    लिए सुरक्षित Firebase प्रणाली में संग्रहित रहता है और किसी
-                    अनधिकृत पक्ष को नहीं बेचा जाता।
-                  </p>
-                </>
-              )}
-              {infoModal === 'disclaimer' && (
-                <>
-                  <p>
-                    MediaMintNews पर प्रकाशित सभी समाचार, विश्लेषण और सूचनाएं
-                    सत्यापित आधिकारिक स्रोतों, प्रेस विज्ञप्तियों और ग्राउंड
-                    रिपोर्टिंग के आधार पर सद्भावनापूर्वक प्रस्तुत की जाती हैं।
-                  </p>
-                  <p>
-                    स्वास्थ्य, निवेश, शेयर बाजार या प्रतियोगी परीक्षाओं से जुड़ी
-                    रिपोर्ट्स केवल सामान्य जानकारी के लिए हैं; किसी भी वित्तीय
-                    या चिकित्सकीय निर्णय से पहले संबंधित विशेषज्ञ या आधिकारिक
-                    अधिसूचना अवश्य जांचें।
-                  </p>
-                  <p>
-                    किसी भी लेख में तथ्यात्मक त्रुटि मिलने पर पाठक “सुधार सुझाव”
-                    बटन या {settings.contactEmail} के माध्यम से हमें सूचित कर
-                    सकते हैं।
-                  </p>
-                </>
-              )}
-              {infoModal === 'terms' && (
-                <>
-                  <p>
-                    MediaMintNews वेबसाइट का उपयोग करके आप इन शर्तों से सहमत होते
-                    हैं। इस पोर्टल पर प्रकाशित सभी मौलिक हिंदी आलेख, संपादकीय और
-                    ग्राफिक्स MediaMintNews की बौद्धिक संपदा हैं; बिना पूर्व
-                    अनुमति के इनकी पूर्ण प्रतिलिपि या व्यावसायिक पुनर्प्रकाशन
-                    वर्जित है।
-                  </p>
-                  <p>
-                    टिप्पणी अनुभाग में पाठकों से शालीन, तथ्यपूर्ण और कानून-सम्मत
-                    भाषा की अपेक्षा की जाती है। अभद्र, भ्रामक या स्पैम सामग्री को
-                    संपादकीय मॉडरेशन द्वारा हटाया जा सकता है।
-                  </p>
-                </>
-              )}
-              {infoModal === 'editorial' && (
-                <>
-                  <p>
-                    MediaMintNews स्वतंत्र, गैर-दलीय और जनहितकारी पत्रकारिता के
-                    सिद्धांतों का पालन करता है। प्रत्येक समाचार के प्रकाशन से पूर्व
-                    कम से कम दो विश्वसनीय स्रोतों या आधिकारिक अधिसूचना से तथ्य
-                    सत्यापन किया जाता है।
-                  </p>
-                  <p>
-                    हमारे <strong>फैक्ट चेक डेस्क</strong> पर सोशल मीडिया के
-                    वायरल दावों की साक्ष्य-आधारित जांच की जाती है। किसी भी प्रमाणित
-                    त्रुटि को पारदर्शी रूप से “अपडेट” नोट के साथ सुधारा जाता है।
-                  </p>
-                </>
-              )}
-              {infoModal === 'advertise' && (
-                <>
-                  <p>
-                    छत्तीसगढ़ और राष्ट्रीय हिंदी पाठकों तक अपने ब्रांड, संस्थान या
-                    अभियान को पहुँचाने के लिए MediaMintNews पर होमपेज बैनर,
-                    साइडबार और इन-आर्टिकल विज्ञापन उपलब्ध हैं।
-                  </p>
-                  <p className="font-semibold text-[#0D1B3E] dark:text-white">
-                    विज्ञापन संपर्क: {settings.contactEmail} ·{' '}
-                    {settings.contactPhone}
-                  </p>
-                </>
-              )}
-              {infoModal === 'contact' && (
-                <>
-                  <p>
-                    समाचार सुझाव, प्रेस विज्ञप्ति, संपादकीय सुधार या शिकायत निवारण
-                    (IT Rules 2021 Grievance Redressal) के लिए संपर्क करें:
-                  </p>
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F172A] space-y-1 text-[13.5px]">
-                    <p>
-                      <strong>संपादकीय कार्यालय:</strong> महासमुंद एवं रायपुर,
-                      छत्तीसगढ़
-                    </p>
-                    <p>
-                      <strong>शिकायत अधिकारी:</strong> संपादकीय डेस्क,
-                      MediaMintNews
-                    </p>
-                    <p>
-                      <strong>ईमेल:</strong> {settings.contactEmail}
-                    </p>
-                    <p>
-                      <strong>हेल्पलाइन:</strong> {settings.contactPhone}
-                    </p>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       <BreakingToast
         alert={activeToast}

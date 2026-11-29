@@ -2,6 +2,7 @@ import { ShieldCheck } from 'lucide-react';
 import { CG_DISTRICTS } from '../data/seedCatalog';
 import type { SiteSettings } from '../types/cms';
 import { MediaMintLogo } from './MediaMintLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type InfoPageType =
   | 'about'
@@ -10,7 +11,9 @@ export type InfoPageType =
   | 'privacy'
   | 'disclaimer'
   | 'terms'
-  | 'editorial';
+  | 'editorial'
+  | 'corrections'
+  | 'grievance';
 
 interface PortalFooterProps {
   settings: SiteSettings;
@@ -45,6 +48,9 @@ export function PortalFooter({
           <p className="text-[12.5px] text-slate-400 mt-3 break-words">
             संपर्क: {settings.contactEmail} · {settings.contactPhone}
           </p>
+          <div className="mt-4">
+            <PWAInstallButton variant="footer" />
+          </div>
         </div>
 
         <div>
@@ -145,6 +151,27 @@ export function PortalFooter({
             </button>
             <button
               type="button"
+              onClick={() => onOpenInfoPage('corrections')}
+              className="text-left hover:text-white"
+            >
+              सुधार नीति (Corrections Policy)
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('grievance')}
+              className="text-left hover:text-white"
+            >
+              शिकायत निवारण (Grievance)
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('contact')}
+              className="text-left hover:text-white"
+            >
+              संपर्क करें (Contact Us)
+            </button>
+            <button
+              type="button"
               onClick={onOpenCitizen}
               className="text-left hover:text-white"
             >
@@ -207,6 +234,20 @@ export function PortalFooter({
               className="hover:text-white transition-colors"
             >
               Terms
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('corrections')}
+              className="hover:text-white transition-colors"
+            >
+              Corrections
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('grievance')}
+              className="hover:text-white transition-colors"
+            >
+              Grievance
             </button>
             <button
               type="button"

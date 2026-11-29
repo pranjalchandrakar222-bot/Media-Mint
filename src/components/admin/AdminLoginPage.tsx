@@ -93,28 +93,30 @@ export function AdminLoginPage({
               <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-left">
                 <div className="flex items-center gap-2 text-[#D90429] font-bold text-[14px]">
                   <ShieldAlert className="w-5 h-5 shrink-0" />
-                  <span>एडमिन अनुमति आवश्यक है</span>
+                  <span>प्रवेश अस्वीकृत (Unauthorized Account)</span>
                 </div>
                 <p className="text-[13px] text-slate-700 dark:text-slate-300 mt-2 leading-relaxed">
-                  आप <strong>{currentUser.email}</strong> से साइन-इन हैं, लेकिन इस खाते को अभी एडमिन या संपादक भूमिका आवंटित नहीं की गई है।
+                  आप <strong>{currentUser.email || 'अज्ञात खाते'}</strong> से साइन-इन हैं। सुरक्षा नीति के अनुसार MediaMintNews Admin CMS केवल एकमात्र अधिकृत सत्यापित सुपर एडमिन खाते के लिए लॉक है। कोई अन्य खाता Admin Panel नहीं खोल सकता और न ही डेटा में कोई बदलाव कर सकता है।
                 </p>
-                <p className="text-[11.5px] text-slate-500 mt-2 font-mono break-all">
-                  UID: {currentUser.uid}
-                </p>
+                {!currentUser.emailVerified && (
+                  <p className="text-[12px] text-amber-700 dark:text-amber-300 mt-2 font-semibold">
+                    नोट: ईमेल सत्यापन (Email Verification) भी अनिवार्य है।
+                  </p>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => void onLogout()}
-                className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-[13.5px] font-bold text-[#0D1B3E] dark:text-white inline-flex items-center justify-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="w-full py-2.5 rounded-xl bg-[#0D1B3E] hover:bg-[#1D3E8A] text-white text-[13.5px] font-bold inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <LogOut className="w-4 h-4" />
-                <span>दूसरे एडमिन खाते से लॉगिन करें</span>
+                <span>लॉगआउट करें और अधिकृत एडमिन खाते से लॉगिन करें</span>
               </button>
             </div>
           ) : (
             <div className="space-y-4">
               <p className="text-[13.5px] text-slate-600 dark:text-slate-300 text-center leading-relaxed">
-                MediaMintNews के संपादक, रिपोर्टर और एडमिन अपने अधिकृत Google खाते से लॉगिन करके खबरें प्रकाशित, संपादित और मैनेज कर सकते हैं।
+                MediaMintNews Admin CMS केवल अधिकृत सत्यापित सुपर एडमिन Google खाते के लिए सुरक्षित रूप से लॉक है।
               </p>
 
               {errorMsg && (
@@ -131,11 +133,11 @@ export function AdminLoginPage({
               >
                 {signingIn
                   ? 'Google सत्यापन हो रहा है...'
-                  : 'Google खाते से Admin Login करें'}
+                  : 'अधिकृत Google खाते से Admin Login करें'}
               </button>
 
               <p className="text-[11.5px] text-slate-500 text-center">
-                रोल-आधारित सुरक्षा (RBAC) एवं Firebase Authentication द्वारा संरक्षित
+                सख्त एकल-एडमिन Firebase Auth एवं सर्वर-साइड Firestore Security Rules द्वारा संरक्षित
               </p>
             </div>
           )}

@@ -32,20 +32,12 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'pranjalchandrakar222@gmail.com' ||
-        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'Super Admin' &&
-         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true)
-      );
+      return isVerifiedUser()
+        && request.auth.token.email == 'pranjalchandrakar222@gmail.com';
     }
 
     function isAdmin() {
-      return isSuperAdmin() || (
-        isVerifiedUser() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
-      );
+      return isSuperAdmin();
     }
 
     // 3. Entity Validation Blueprints
@@ -54,7 +46,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'slug', 'title', 'subheadline', 'summary', 'content', 'category',
           'subcategory', 'location', 'authorName', 'authorId', 'source',
-          'imageUrl', 'imageCaption', 'imageCredit', 'videoUrl', 'videoDuration',
+          'imageUrl', 'thumbnailUrl', 'imageCaption', 'imageCredit', 'imageFocalPoint',
+          'socialImageUrl', 'videoUrl', 'videoDuration',
           'tags', 'references', 'status', 'isFeatured', 'isBreaking', 'isTrending',
           'isPinned', 'isEditorPick', 'isVideo', 'factCheckVerdict', 'views',
           'readMinutes', 'seoTitle', 'seoDescription', 'focusKeyword',
@@ -74,8 +67,11 @@ service cloud.firestore {
         && (!('authorId' in data) || (data.authorId is string && data.authorId.size() <= 128))
         && (!('source' in data) || (data.source is string && data.source.size() <= 120))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500000))
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 120000))
         && (!('imageCaption' in data) || (data.imageCaption is string && data.imageCaption.size() <= 280))
         && (!('imageCredit' in data) || (data.imageCredit is string && data.imageCredit.size() <= 120))
+        && (!('imageFocalPoint' in data) || (data.imageFocalPoint is string && data.imageFocalPoint.size() <= 40))
+        && (!('socialImageUrl' in data) || (data.socialImageUrl is string && data.socialImageUrl.size() <= 500000))
         && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 500))
         && (!('videoDuration' in data) || (data.videoDuration is string && data.videoDuration.size() <= 20))
         && (!('factCheckVerdict' in data) || (data.factCheckVerdict is string && data.factCheckVerdict.size() <= 60))
@@ -122,7 +118,7 @@ service cloud.firestore {
         && data.order is number
         && data.enabled is bool
         && (!('description' in data) || (data.description is string && data.description.size() <= 280))
-        && (!('subcategories' in data) || (data.subcategories is list && data.subcategories.size() <= 20 && (data.subcategories.size() == 0 || data.subcategories[0] is string)));
+        && (!('subcategories' in data) || (data.subcategories is list && data.subcategories.size() <= 60 && (data.subcategories.size() == 0 || data.subcategories[0] is string)));
     }
 
     function isValidReporter(data) {
@@ -168,7 +164,7 @@ service cloud.firestore {
 
     function isValidMediaItem(data) {
       return data.keys().hasAll(['id', 'title', 'url', 'type', 'uploadedAt'])
-        && data.keys().hasOnly(['id', 'title', 'url', 'type', 'altText', 'caption', 'credit', 'uploadedAt'])
+        && data.keys().hasOnly(['id', 'title', 'url', 'type', 'altText', 'caption', 'credit', 'width', 'height', 'sizeBytes', 'format', 'uploadedAt'])
         && isValidId(data.id)
         && data.title is string && data.title.size() <= 160
         && data.url is string && data.url.size() <= 500000
@@ -176,7 +172,11 @@ service cloud.firestore {
         && data.uploadedAt is string && data.uploadedAt.size() <= 40
         && (!('altText' in data) || (data.altText is string && data.altText.size() <= 200))
         && (!('caption' in data) || (data.caption is string && data.caption.size() <= 280))
-        && (!('credit' in data) || (data.credit is string && data.credit.size() <= 120));
+        && (!('credit' in data) || (data.credit is string && data.credit.size() <= 120))
+        && (!('width' in data) || (data.width is number && data.width >= 0 && data.width <= 10000))
+        && (!('height' in data) || (data.height is number && data.height >= 0 && data.height <= 10000))
+        && (!('sizeBytes' in data) || (data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 20000000))
+        && (!('format' in data) || (data.format is string && data.format.size() <= 20));
     }
 
     function isValidSiteSettings(data) {
@@ -184,19 +184,27 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'siteName', 'tagline', 'defaultLocation', 'breakingEnabled',
           'tickerSpeed', 'tickerColor', 'maintenanceMode', 'sectionOrder',
-          'hiddenSections', 'contactEmail', 'contactPhone'
+          'hiddenSections', 'contactEmail', 'contactPhone',
+          'officeAddress', 'editorName', 'grievanceOfficer', 'grievanceEmail',
+          'gaMeasurementId', 'gscVerificationCode'
         ])
         && data.siteName is string && data.siteName.size() <= 80
         && data.tagline is string && data.tagline.size() <= 160
         && data.breakingEnabled is bool
-        && data.sectionOrder is list && data.sectionOrder.size() <= 15 && (data.sectionOrder.size() == 0 || data.sectionOrder[0] is string)
+        && data.sectionOrder is list && data.sectionOrder.size() <= 20 && (data.sectionOrder.size() == 0 || data.sectionOrder[0] is string)
         && (!('defaultLocation' in data) || (data.defaultLocation is string && data.defaultLocation.size() <= 80))
         && (!('tickerSpeed' in data) || data.tickerSpeed in ['slow', 'normal', 'fast'])
         && (!('tickerColor' in data) || (data.tickerColor is string && data.tickerColor.size() <= 20))
         && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
-        && (!('hiddenSections' in data) || (data.hiddenSections is list && data.hiddenSections.size() <= 15 && (data.hiddenSections.size() == 0 || data.hiddenSections[0] is string)))
+        && (!('hiddenSections' in data) || (data.hiddenSections is list && data.hiddenSections.size() <= 20 && (data.hiddenSections.size() == 0 || data.hiddenSections[0] is string)))
         && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120))
-        && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40));
+        && (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 40))
+        && (!('officeAddress' in data) || (data.officeAddress is string && data.officeAddress.size() <= 240))
+        && (!('editorName' in data) || (data.editorName is string && data.editorName.size() <= 100))
+        && (!('grievanceOfficer' in data) || (data.grievanceOfficer is string && data.grievanceOfficer.size() <= 100))
+        && (!('grievanceEmail' in data) || (data.grievanceEmail is string && data.grievanceEmail.size() <= 120))
+        && (!('gaMeasurementId' in data) || (data.gaMeasurementId is string && data.gaMeasurementId.size() <= 40))
+        && (!('gscVerificationCode' in data) || (data.gscVerificationCode is string && data.gscVerificationCode.size() <= 120));
     }
 
     function isValidCitizenSubmission(data) {
@@ -362,8 +370,8 @@ service cloud.firestore {
     }
 
     match /admins/{adminUid} {
-      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(adminUid) && isSuperAdmin();
+      allow list: if isSuperAdmin();
       allow create: if isSuperAdmin() && isValidId(adminUid) && isValidAdminRole(incoming()) && incoming().uid == adminUid;
       allow update: if isSuperAdmin() && isValidId(adminUid) && isValidAdminRole(incoming()) && incoming().uid == existing().uid;
       allow delete: if isSuperAdmin() && isValidId(adminUid);

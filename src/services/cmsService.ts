@@ -11,7 +11,13 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { MAX_INLINE_IMAGE_BYTES } from '../utils/imageCompression';
+import {
+  estimateFirestoreDocBytes,
+  MAX_FIRESTORE_DOC_BYTES,
+  MAX_INLINE_IMAGE_BYTES,
+  MAX_THUMBNAIL_INLINE_BYTES,
+  resolveArticleImage,
+} from '../utils/imageCompression';
 import {
   DEFAULT_ADS,
   DEFAULT_ARTICLES,
@@ -65,7 +71,13 @@ export function subscribeArticles(
   return onSnapshot(
     q,
     (snap) => {
-      const list = snap.docs.map((d) => d.data() as Article);
+      const list = snap.docs.map((d) => {
+        const raw = d.data() as Article & Record<string, unknown>;
+        const canonicalImage = resolveArticleImage(raw);
+        return canonicalImage && canonicalImage !== raw.imageUrl
+          ? ({ ...raw, imageUrl: canonicalImage } as Article)
+          : (raw as Article);
+      });
       list.sort(
         (a, b) =>
           new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
@@ -196,11 +208,39 @@ export async function saveArticle(article: Article): Promise<void> {
     article.imageUrl.length > MAX_INLINE_IMAGE_BYTES
   ) {
     throw new Error(
-      'फीचर्ड इमेज बहुत बड़ी है (अधिकतम 220 KB)। कृपया Media Library से कंप्रेस्ड इमेज चुनें या बाहरी HTTPS इमेज URL उपयोग करें।'
+      'फीचर्ड इमेज बहुत बड़ी है (अधिकतम 220 KB)। कृपया कंप्रेस्ड इमेज चुनें या बाहरी HTTPS इमेज URL उपयोग करें।'
     );
   }
+  if (
+    article.thumbnailUrl &&
+    article.thumbnailUrl.startsWith('data:image/') &&
+    article.thumbnailUrl.length > MAX_THUMBNAIL_INLINE_BYTES
+  ) {
+    throw new Error(
+      'थंबनेल इमेज सुरक्षित सीमा (95 KB) से बड़ी है। कृपया पुनः कंप्रेस करें।'
+    );
+  }
+  if (
+    article.socialImageUrl &&
+    article.socialImageUrl.startsWith('data:image/') &&
+    article.socialImageUrl.length > MAX_INLINE_IMAGE_BYTES
+  ) {
+    throw new Error(
+      'सोशल शेयर इमेज बहुत बड़ी है। WhatsApp प्रीव्यू के लिए सार्वजनिक HTTPS इमेज URL सर्वोत्तम है।'
+    );
+  }
+  const cleanImageUrl = article.imageUrl?.trim() || undefined;
+  const cleanThumbUrl =
+    article.thumbnailUrl && article.thumbnailUrl.trim() !== cleanImageUrl
+      ? article.thumbnailUrl.trim()
+      : undefined;
+  const cleanSocialImageUrl = article.socialImageUrl?.trim() || undefined;
   const sanitized = stripUndefined({
     ...article,
+    imageUrl: cleanImageUrl,
+    thumbnailUrl: cleanThumbUrl,
+    socialImageUrl: cleanSocialImageUrl,
+    imageFocalPoint: article.imageFocalPoint?.trim().slice(0, 40) || undefined,
     title: article.title.trim().slice(0, 240),
     subheadline: (article.subheadline || '').trim().slice(0, 360),
     summary: (article.summary || article.title).trim().slice(0, 500),
@@ -213,6 +253,14 @@ export async function saveArticle(article: Article): Promise<void> {
     readMinutes: Math.min(60, Math.max(1, Number(article.readMinutes) || 2)),
     updatedAt: new Date().toISOString(),
   });
+
+  const payloadBytes = estimateFirestoreDocBytes(sanitized as Record<string, unknown>);
+  if (payloadBytes > MAX_FIRESTORE_DOC_BYTES) {
+    throw new Error(
+      `यह लेख दस्तावेज़ (${Math.round(payloadBytes / 1024)} KB) Firestore की सुरक्षित सीमा (${Math.round(MAX_FIRESTORE_DOC_BYTES / 1024)} KB / 1 MiB) से अधिक है। कृपया बाहरी HTTPS इमेज URL का उपयोग करें या छोटी इमेज चुनें।`
+    );
+  }
+
   try {
     await setDoc(doc(db, 'articles', article.id), sanitized);
   } catch (err) {
@@ -256,7 +304,7 @@ export async function saveCategory(cat: Category): Promise<void> {
     nameHi: cat.nameHi.trim().slice(0, 80),
     nameEn: cat.nameEn.trim().slice(0, 80),
     description: (cat.description || '').trim().slice(0, 280),
-    subcategories: (cat.subcategories || []).slice(0, 20),
+    subcategories: (cat.subcategories || []).slice(0, 60),
   });
   try {
     await setDoc(doc(db, 'categories', cat.id), sanitized);
@@ -352,8 +400,8 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
     ...settings,
     siteName: settings.siteName.trim().slice(0, 80),
     tagline: settings.tagline.trim().slice(0, 160),
-    sectionOrder: settings.sectionOrder.slice(0, 15),
-    hiddenSections: (settings.hiddenSections || []).slice(0, 15),
+    sectionOrder: settings.sectionOrder.slice(0, 20),
+    hiddenSections: (settings.hiddenSections || []).slice(0, 20),
   });
   try {
     await setDoc(doc(db, 'settings', 'global'), sanitized);

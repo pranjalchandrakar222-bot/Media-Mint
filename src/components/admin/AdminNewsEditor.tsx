@@ -1,6 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Bold,
+  CheckCircle2,
+  Crop,
+  Download,
   Eye,
   Heading2,
   Heading3,
@@ -9,18 +13,43 @@ import {
   List,
   Monitor,
   Quote,
+  RefreshCw,
+  RotateCcw,
   Save,
+  Search,
+  Share2,
   Smartphone,
   Sparkles,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
-import type { Article, ArticleStatus, Category, MediaItem, Reporter } from '../../types/cms';
+import type {
+  Article,
+  ArticleStatus,
+  Category,
+  MediaItem,
+  Reporter,
+} from '../../types/cms';
 import { makeSafeId } from '../../services/cmsService';
 import {
   getAiUnavailableNotice,
   isAiAssistantConfigured,
   requestAiAssist,
 } from '../../services/aiAssistantService';
+import {
+  estimateDataUrlBinaryBytes,
+  formatFileSize,
+  generateOptimizedImageVariants,
+  isPublicHttpsImageUrl,
+  isValidImageSource,
+  readFileAsDataUrl,
+  validateImageFile,
+} from '../../utils/imageCompression';
+import type {
+  CropAspectOption,
+  MultiVariantImageResult,
+} from '../../utils/imageCompression';
 
 interface AdminNewsEditorProps {
   initialArticle?: Article | null;
@@ -28,6 +57,7 @@ interface AdminNewsEditorProps {
   reporters: Reporter[];
   mediaLibrary: MediaItem[];
   onSave: (article: Article) => Promise<void>;
+  onSaveMediaItem?: (item: MediaItem) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -37,6 +67,7 @@ export function AdminNewsEditor({
   reporters,
   mediaLibrary,
   onSave,
+  onSaveMediaItem,
   onCancel,
 }: AdminNewsEditorProps) {
   const [title, setTitle] = useState(initialArticle?.title || '');
@@ -62,13 +93,44 @@ export function AdminNewsEditor({
   const [source, setSource] = useState(
     initialArticle?.source || 'MediaMintNews ब्यूरो'
   );
+
+  // Featured & Social Image State
+  const originalImageUrlRef = useRef(initialArticle?.imageUrl || '');
+  const originalThumbUrlRef = useRef(initialArticle?.thumbnailUrl || '');
   const [imageUrl, setImageUrl] = useState(initialArticle?.imageUrl || '');
+  const [thumbnailUrl, setThumbnailUrl] = useState(
+    initialArticle?.thumbnailUrl || ''
+  );
+  const [socialImageUrl, setSocialImageUrl] = useState(
+    initialArticle?.socialImageUrl || ''
+  );
   const [imageCaption, setImageCaption] = useState(
     initialArticle?.imageCaption || ''
   );
   const [imageCredit, setImageCredit] = useState(
     initialArticle?.imageCredit || 'MediaMintNews फ़ोटो डेस्क'
   );
+  const [imageFocalPoint, setImageFocalPoint] = useState(
+    initialArticle?.imageFocalPoint || '50% 50%'
+  );
+
+  // Interactive Upload + Crop + Multi-Variant Compression State
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingRawPreview, setPendingRawPreview] = useState<string | null>(null);
+  const [cropAspect, setCropAspect] = useState<CropAspectOption>('16:9');
+  const [cropZoom, setCropZoom] = useState<number>(1);
+  const [cropFocalX, setCropFocalX] = useState<number>(50);
+  const [cropFocalY, setCropFocalY] = useState<number>(50);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [uploadingImage, setUploadingImage] = useState<boolean>(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
+  const [compressionStats, setCompressionStats] =
+    useState<MultiVariantImageResult | null>(null);
+  const [saveToLibrary, setSaveToLibrary] = useState<boolean>(true);
+  const [mediaSearch, setMediaSearch] = useState<string>('');
+  const [imgPreviewFailed, setImgPreviewFailed] = useState<boolean>(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [videoUrl, setVideoUrl] = useState(initialArticle?.videoUrl || '');
   const [videoDuration, setVideoDuration] = useState(
     initialArticle?.videoDuration || ''
@@ -85,6 +147,10 @@ export function AdminNewsEditor({
   const [status, setStatus] = useState<ArticleStatus>(
     initialArticle?.status || 'published'
   );
+  const [publishedAt, setPublishedAt] = useState(() => {
+    const base = initialArticle?.publishedAt || new Date().toISOString();
+    return base.slice(0, 16);
+  });
   const [scheduledFor, setScheduledFor] = useState(
     initialArticle?.scheduledFor || ''
   );
@@ -125,6 +191,17 @@ export function AdminNewsEditor({
 
   const selectedCatObj = categories.find((c) => c.slug === category);
 
+  const filteredMedia = useMemo(() => {
+    const q = mediaSearch.trim().toLowerCase();
+    if (!q) return mediaLibrary;
+    return mediaLibrary.filter(
+      (m) =>
+        m.title.toLowerCase().includes(q) ||
+        (m.caption || '').toLowerCase().includes(q) ||
+        (m.altText || '').toLowerCase().includes(q)
+    );
+  }, [mediaLibrary, mediaSearch]);
+
   const wordCount = useMemo(() => {
     const words = `${title} ${subheadline} ${bodyText}`
       .trim()
@@ -134,12 +211,115 @@ export function AdminNewsEditor({
   }, [title, subheadline, bodyText]);
 
   const readMinutes = Math.max(1, Math.ceil(wordCount / 160));
+  const aiConfigured = isAiAssistantConfigured();
 
   const appendFormatting = (snippet: string) => {
     setBodyText((prev) => (prev ? `${prev}\n\n${snippet}` : snippet));
   };
 
-  const aiConfigured = isAiAssistantConfigured();
+  // Step 1: Select file -> validate & open interactive crop/position studio
+  const handleSelectImageFile = async (file: File) => {
+    setImageUploadError(null);
+    setCompressionStats(null);
+    try {
+      validateImageFile(file);
+      const preview = await readFileAsDataUrl(file);
+      setPendingFile(file);
+      setPendingRawPreview(preview);
+      setCropAspect('16:9');
+      setCropZoom(1);
+      setCropFocalX(50);
+      setCropFocalY(50);
+    } catch (err) {
+      setImageUploadError(
+        err instanceof Error ? err.message : 'इमेज फ़ाइल अमान्य है।'
+      );
+    }
+  };
+
+  // Step 2: Apply Crop + Compress into 1200x675 WebP + 640x360 WebP + 1200x630 JPEG
+  const handleApplyCropAndCompress = async () => {
+    if (!pendingFile) return;
+    setImageUploadError(null);
+    setUploadingImage(true);
+    setUploadProgress(5);
+    try {
+      const variants = await generateOptimizedImageVariants(
+        pendingFile,
+        {
+          aspectRatio: cropAspect,
+          zoom: cropZoom,
+          focalX: cropFocalX,
+          focalY: cropFocalY,
+        },
+        (pct) => setUploadProgress(pct)
+      );
+
+      setImageUrl(variants.featured.dataUrl);
+      setThumbnailUrl(variants.thumbnail.dataUrl);
+      setImageFocalPoint(`${cropFocalX}% ${cropFocalY}%`);
+      setImgPreviewFailed(false);
+      setCompressionStats(variants);
+
+      if (saveToLibrary && onSaveMediaItem) {
+        await onSaveMediaItem({
+          id: makeSafeId('media'),
+          title:
+            imageCaption.trim() ||
+            title.trim().slice(0, 90) ||
+            pendingFile.name.replace(/\.[^.]+$/, ''),
+          url: variants.featured.dataUrl,
+          type: 'image',
+          altText: imageCaption.trim() || title.trim().slice(0, 140),
+          caption: imageCaption.trim() || undefined,
+          credit: imageCredit.trim() || 'MediaMintNews फ़ोटो डेस्क',
+          width: variants.featured.width,
+          height: variants.featured.height,
+          sizeBytes: estimateDataUrlBinaryBytes(variants.featured.dataUrl),
+          format: variants.featured.format,
+          uploadedAt: new Date().toISOString(),
+        });
+      }
+
+      setPendingFile(null);
+      setPendingRawPreview(null);
+    } catch (err) {
+      setImageUploadError(
+        err instanceof Error
+          ? err.message
+          : 'इमेज कंप्रेशन में त्रुटि आई। कृपया पुनः प्रयास करें।'
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleCancelCrop = () => {
+    setPendingFile(null);
+    setPendingRawPreview(null);
+    setImageUploadError(null);
+    setUploadProgress(0);
+  };
+
+  const handleCancelReplacement = () => {
+    setImageUrl(originalImageUrlRef.current);
+    setThumbnailUrl(originalThumbUrlRef.current);
+    setCompressionStats(null);
+    setImgPreviewFailed(false);
+    setImageUploadError(null);
+    handleCancelCrop();
+  };
+
+  const handleDownloadSocialJpeg = () => {
+    if (!compressionStats?.socialJpeg.dataUrl) return;
+    const link = document.createElement('a');
+    link.href = compressionStats.socialJpeg.dataUrl;
+    const safeName = (slug || initialArticle?.id || 'mediamintnews-og')
+      .replace(/[^a-zA-Z0-9_-]/g, '-')
+      .slice(0, 50);
+    link.download = `${safeName}-1200x630.jpg`;
+    link.click();
+  };
 
   const runAiAssistant = async (
     task: 'headlines' | 'proofread' | 'summary' | 'seo' | 'translate'
@@ -174,7 +354,9 @@ export function AdminNewsEditor({
         if (Array.isArray(data.result.tags)) {
           setTagsText(data.result.tags.join(', '));
         }
-        setAiResult('SEO शीर्षक, मेटा विवरण, स्लग और टैग्स स्वचालित रूप से भर दिए गए हैं।');
+        setAiResult(
+          'SEO शीर्षक, मेटा विवरण, स्लग और टैग्स स्वचालित रूप से भर दिए गए हैं।'
+        );
       } else if (task === 'summary' && typeof data.result === 'string') {
         setSubheadline(data.result);
         setSummary(data.result);
@@ -193,6 +375,25 @@ export function AdminNewsEditor({
       setErrorMsg('कृपया कम से कम 5 अक्षरों की समाचार हेडलाइन लिखें।');
       return;
     }
+    if (pendingFile) {
+      setErrorMsg(
+        'कृपया पहले चयनित फ़ोटो पर "क्रॉप और कंप्रेस लागू करें" या "रद्द करें" पर क्लिक करें।'
+      );
+      return;
+    }
+    if (imageUrl.trim() && !isValidImageSource(imageUrl.trim())) {
+      setErrorMsg(
+        'फ़ीचर्ड इमेज URL अमान्य है। कृपया वैध HTTPS लिंक, लोकल पथ, या अपलोड की गई इमेज उपयोग करें।'
+      );
+      return;
+    }
+    if (socialImageUrl.trim() && !isValidImageSource(socialImageUrl.trim())) {
+      setErrorMsg(
+        'सोशल शेयर इमेज URL अमान्य है। कृपया वैध HTTPS लिंक उपयोग करें।'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
@@ -204,6 +405,10 @@ export function AdminNewsEditor({
         .split(/\n{2,}/)
         .map((p) => p.trim())
         .filter(Boolean);
+
+      const parsedPublishedAt = publishedAt
+        ? new Date(publishedAt).toISOString()
+        : initialArticle?.publishedAt || nowIso;
 
       const article: Article = {
         id,
@@ -224,6 +429,9 @@ export function AdminNewsEditor({
         authorName: authorName.trim() || 'MediaMintNews डेस्क',
         source: source.trim() || 'MediaMintNews ब्यूरो',
         imageUrl: imageUrl.trim() || undefined,
+        thumbnailUrl: thumbnailUrl.trim() || undefined,
+        socialImageUrl: socialImageUrl.trim() || undefined,
+        imageFocalPoint: imageFocalPoint || undefined,
         imageCaption: imageCaption.trim() || undefined,
         imageCredit: imageCredit.trim() || undefined,
         videoUrl: videoUrl.trim() || undefined,
@@ -252,7 +460,7 @@ export function AdminNewsEditor({
         seoDescription:
           seoDescription.trim() || summary.trim().slice(0, 280),
         focusKeyword: focusKeyword.trim() || undefined,
-        publishedAt: initialArticle?.publishedAt || nowIso,
+        publishedAt: parsedPublishedAt,
         scheduledFor:
           targetStatus === 'scheduled' ? scheduledFor || nowIso : undefined,
         createdAt: initialArticle?.createdAt || nowIso,
@@ -262,12 +470,18 @@ export function AdminNewsEditor({
       await onSave(article);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'खबर सेव करने में त्रुटि आई।'
+        err instanceof Error
+          ? err.message
+          : 'खबर Firestore में सेव नहीं हो सकी। पिछला डेटा सुरक्षित है।'
       );
     } finally {
       setSaving(false);
     }
   };
+
+  const hasImageChanged = imageUrl !== originalImageUrlRef.current;
+  const effectiveOgImage = socialImageUrl.trim() || imageUrl.trim();
+  const isOgPublicHttps = isPublicHttpsImageUrl(effectiveOgImage);
 
   return (
     <div className="space-y-5">
@@ -275,7 +489,9 @@ export function AdminNewsEditor({
       <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-[20px] font-extrabold text-[#0D1B3E] dark:text-white">
-            {initialArticle ? 'समाचार संपादित करें (Edit Post)' : 'नई खबर लिखें (Create News)'}
+            {initialArticle
+              ? 'समाचार संपादित करें (Edit Post)'
+              : 'नई खबर लिखें (Create News)'}
           </h2>
           <p className="text-[12.5px] text-slate-500 tabular-nums">
             शब्द संख्या: {wordCount} · अनुमानित पाठ समय: {readMinutes} मिनट
@@ -313,20 +529,22 @@ export function AdminNewsEditor({
           </button>
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || uploadingImage}
             onClick={() => void handleSubmit('draft')}
-            className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[13px] font-bold text-[#0D1B3E] dark:text-white hover:bg-slate-100"
+            className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[13px] font-bold text-[#0D1B3E] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             ड्राफ्ट सेव करें
           </button>
           <button
             type="button"
-            disabled={saving}
-            onClick={() => void handleSubmit(status === 'draft' ? 'published' : status)}
+            disabled={saving || uploadingImage}
+            onClick={() =>
+              void handleSubmit(status === 'draft' ? 'published' : status)
+            }
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] font-bold disabled:opacity-60"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? 'सेव हो रहा...' : 'प्रकाशित / सेव करें'}</span>
+            <span>{saving ? 'Firestore में सेव हो रहा...' : 'प्रकाशित / सेव करें'}</span>
           </button>
           <button
             type="button"
@@ -340,8 +558,9 @@ export function AdminNewsEditor({
       </div>
 
       {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-[13px] text-[#D90429] font-semibold">
-          {errorMsg}
+        <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-[13px] text-[#D90429] font-semibold flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{errorMsg}</span>
         </div>
       )}
 
@@ -411,7 +630,9 @@ export function AdminNewsEditor({
             <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#D90429] mb-2">
               <Eye className="w-3.5 h-3.5" />
               <span>
-                {previewMode === 'mobile' ? 'मोबाइल प्रीव्यू (375px)' : 'डेस्कटॉप प्रीव्यू'}
+                {previewMode === 'mobile'
+                  ? 'मोबाइल प्रीव्यू (375px)'
+                  : 'डेस्कटॉप प्रीव्यू'}
               </span>
             </div>
             <h3 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white leading-snug">
@@ -425,6 +646,7 @@ export function AdminNewsEditor({
                 src={imageUrl}
                 alt={title}
                 referrerPolicy="no-referrer"
+                style={{ objectPosition: imageFocalPoint }}
                 className="w-full aspect-[16/9] object-cover rounded-lg mt-3"
               />
             )}
@@ -437,7 +659,7 @@ export function AdminNewsEditor({
 
       {/* Main Editor Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left 8 Cols: Headline, Content, SEO */}
+        {/* Left 8 Cols: Headline, Content, SEO & WhatsApp Preview */}
         <div className="lg:col-span-8 space-y-5">
           <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
             <div>
@@ -478,7 +700,9 @@ export function AdminNewsEditor({
                 <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg">
                   <button
                     type="button"
-                    onClick={() => appendFormatting('## नया उप-शीर्षक यहाँ लिखें')}
+                    onClick={() =>
+                      appendFormatting('## नया उप-शीर्षक यहाँ लिखें')
+                    }
                     title="H2 शीर्षक"
                     className="p-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-[#0D1B3E] dark:text-white"
                   >
@@ -494,7 +718,11 @@ export function AdminNewsEditor({
                   </button>
                   <button
                     type="button"
-                    onClick={() => appendFormatting('> महत्वपूर्ण उद्धरण (Quote) यहाँ लिखें')}
+                    onClick={() =>
+                      appendFormatting(
+                        '> महत्वपूर्ण उद्धरण (Quote) यहाँ लिखें'
+                      )
+                    }
                     title="उद्धरण (Quote)"
                     className="p-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-[#0D1B3E] dark:text-white"
                   >
@@ -502,7 +730,9 @@ export function AdminNewsEditor({
                   </button>
                   <button
                     type="button"
-                    onClick={() => appendFormatting('• प्रमुख बिंदु 1\n• प्रमुख बिंदु 2')}
+                    onClick={() =>
+                      appendFormatting('• प्रमुख बिंदु 1\n• प्रमुख बिंदु 2')
+                    }
                     title="बुलेट सूची"
                     className="p-1.5 rounded hover:bg-white dark:hover:bg-slate-700 text-[#0D1B3E] dark:text-white"
                   >
@@ -537,10 +767,11 @@ export function AdminNewsEditor({
             </div>
           </div>
 
-          {/* SEO Panel with Live Google Search Preview */}
+          {/* SEO & Social Share Metadata Panel */}
           <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
-            <h3 className="text-[16px] font-extrabold text-[#0D1B3E] dark:text-white">
-              SEO एवं Google News सेटिंग्स
+            <h3 className="text-[16px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-2">
+              <Share2 className="w-4 h-4 text-[#D90429]" />
+              <span>SEO, Google News एवं WhatsApp Social Share सेटिंग्स</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -578,9 +809,29 @@ export function AdminNewsEditor({
                 rows={2}
                 value={seoDescription}
                 onChange={(e) => setSeoDescription(e.target.value)}
-                placeholder="सर्च परिणाम में दिखने वाला संक्षिप्त विवरण (150 अक्षर)..."
+                placeholder="सर्च परिणाम व WhatsApp प्रीव्यू में दिखने वाला संक्षिप्त विवरण (150 अक्षर)..."
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
               />
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                WhatsApp / Social Sharing Image URL (1200×630 HTTPS वैकल्पिक ओवरराइड)
+              </label>
+              <input
+                type="text"
+                value={socialImageUrl}
+                onChange={(e) => setSocialImageUrl(e.target.value)}
+                placeholder="https://... (खाली छोड़ने पर Featured Image स्वतः उपयोग होगी)"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+              />
+              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1">
+                {isOgPublicHttps
+                  ? '✓ सार्वजनिक HTTPS इमेज तैयार है — WhatsApp/Facebook प्रीव्यू के लिए उपयुक्त।'
+                  : effectiveOgImage
+                  ? 'ℹ इनलाइन फ़ोटो बिल्ड/डिप्लॉय पर स्वतः https://mediamintnews.com/og-images/ में पब्लिक JPEG बनकर WhatsApp प्रीव्यू में दिखेगी, या तुरंत प्रीव्यू के लिए ऊपर सार्वजनिक HTTPS इमेज URL पेस्ट करें।'
+                  : 'डिफ़ॉल्ट MediaMintNews शेयर कार्ड (1200×630) उपयोग होगा।'}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -609,26 +860,454 @@ export function AdminNewsEditor({
               </div>
             </div>
 
-            {/* Live Google SERP Preview */}
-            <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700">
-              <p className="text-[11px] font-bold text-slate-400 uppercase mb-1">
-                Google Search Preview
-              </p>
-              <p className="text-[12px] text-emerald-700 dark:text-emerald-400 truncate">
-                https://mediamintnews.com/news/{slug || 'new-article'}
-              </p>
-              <p className="text-[16px] text-[#1A0DAB] dark:text-sky-400 font-semibold leading-snug mt-0.5">
-                {seoTitle || title || 'MediaMintNews — हिंदी समाचार'}
-              </p>
-              <p className="text-[12.5px] text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
-                {seoDescription || subheadline || summary || 'समाचार का मेटा विवरण यहाँ प्रदर्शित होगा।'}
-              </p>
+            {/* Live Google SERP + WhatsApp Card Preview */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700">
+                <p className="text-[11px] font-bold text-slate-400 uppercase mb-1">
+                  Google Search Preview
+                </p>
+                <p className="text-[12px] text-emerald-700 dark:text-emerald-400 truncate">
+                  https://mediamintnews.com/news/{initialArticle?.id || slug || 'new-article'}
+                </p>
+                <p className="text-[15px] text-[#1A0DAB] dark:text-sky-400 font-semibold leading-snug mt-0.5 line-clamp-2">
+                  {seoTitle || title || 'MediaMintNews — हिंदी समाचार'}
+                </p>
+                <p className="text-[12px] text-slate-600 dark:text-slate-400 mt-0.5 line-clamp-2">
+                  {seoDescription ||
+                    subheadline ||
+                    summary ||
+                    'समाचार का मेटा विवरण यहाँ प्रदर्शित होगा।'}
+                </p>
+              </div>
+
+              <div className="p-3 rounded-lg bg-[#E7F8EE] dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
+                <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 uppercase mb-1.5">
+                  WhatsApp Link Preview Card
+                </p>
+                <div className="rounded-lg overflow-hidden bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 shadow-xs">
+                  {effectiveOgImage && !imgPreviewFailed ? (
+                    <img
+                      src={effectiveOgImage}
+                      alt={imageCaption || title}
+                      referrerPolicy="no-referrer"
+                      className="w-full aspect-[1200/630] object-cover"
+                    />
+                  ) : (
+                    <div className="w-full aspect-[1200/630] bg-[#0D1B3E] text-white flex items-center justify-center text-xs font-bold">
+                      MediaMintNews OG Card (1200×630)
+                    </div>
+                  )}
+                  <div className="p-2">
+                    <p className="text-[12px] font-bold text-[#0D1B3E] dark:text-white line-clamp-1">
+                      {seoTitle || title || 'समाचार हेडलाइन'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 line-clamp-1">
+                      {seoDescription || subheadline || summary || 'MediaMintNews'}
+                    </p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      mediamintnews.com
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right 4 Cols: Publishing, Category, Media, Flags */}
+        {/* Right 4 Cols: Featured Image Studio + Publishing & Category */}
         <div className="lg:col-span-4 space-y-5">
+          {/* FEATURED IMAGE MANAGER (UPLOAD + CROP + COMPRESS + REPLACE) */}
+          <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-extrabold text-[#0D1B3E] dark:text-white">
+                फ़ीचर्ड फ़ोटो मैनेजर
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowMediaPicker((p) => !p)}
+                className="inline-flex items-center gap-1 text-[12px] font-bold text-[#D90429] hover:underline"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>लाइब्रेरी से चुनें</span>
+              </button>
+            </div>
+
+            {/* Interactive Crop & Position Studio when new image file selected */}
+            {pendingRawPreview && pendingFile && (
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0F172A] border-2 border-[#D90429]/60 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[12px] font-extrabold text-[#D90429]">
+                    <Crop className="w-3.5 h-3.5" />
+                    <span>क्रॉप, पोज़िशन और ऑटो-कंप्रेशन</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    मूल: {formatFileSize(pendingFile.size)}
+                  </span>
+                </div>
+
+                {/* Live Aspect Preview */}
+                <div
+                  className={`relative w-full overflow-hidden rounded-lg bg-slate-900 border border-slate-300 dark:border-slate-700 ${
+                    cropAspect === '4:3' ? 'aspect-[4/3]' : 'aspect-[16/9]'
+                  }`}
+                >
+                  <img
+                    src={pendingRawPreview}
+                    alt="Crop preview"
+                    style={{
+                      objectPosition: `${cropFocalX}% ${cropFocalY}%`,
+                      transform: `scale(${cropZoom})`,
+                      transformOrigin: `${cropFocalX}% ${cropFocalY}%`,
+                    }}
+                    className="w-full h-full object-cover transition-transform"
+                  />
+                </div>
+
+                {/* Aspect Ratio Buttons */}
+                <div className="grid grid-cols-3 gap-1.5 text-[11.5px] font-bold">
+                  {(
+                    [
+                      ['16:9', '16:9 (न्यूज़)'],
+                      ['4:3', '4:3 (कार्ड)'],
+                      ['original', 'मूल अनुपात'],
+                    ] as const
+                  ).map(([ratio, label]) => (
+                    <button
+                      key={ratio}
+                      type="button"
+                      onClick={() => setCropAspect(ratio)}
+                      className={`py-1.5 rounded-lg border ${
+                        cropAspect === ratio
+                          ? 'bg-[#0D1B3E] text-white border-[#0D1B3E]'
+                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Zoom & Focal Position Sliders */}
+                <div className="space-y-2 text-[11.5px]">
+                  <label className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 w-20">
+                      ज़ूम: {cropZoom.toFixed(1)}x
+                    </span>
+                    <input
+                      type="range"
+                      min="1"
+                      max="2.5"
+                      step="0.1"
+                      value={cropZoom}
+                      onChange={(e) => setCropZoom(Number(e.target.value))}
+                      className="flex-1 accent-[#D90429]"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 w-20">
+                      बाएं-दाएं: {cropFocalX}%
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={cropFocalX}
+                      onChange={(e) => setCropFocalX(Number(e.target.value))}
+                      className="flex-1 accent-[#D90429]"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-600 dark:text-slate-300 w-20">
+                      ऊपर-नीचे: {cropFocalY}%
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={cropFocalY}
+                      onChange={(e) => setCropFocalY(Number(e.target.value))}
+                      className="flex-1 accent-[#D90429]"
+                    />
+                  </label>
+                </div>
+
+                <label className="flex items-center gap-2 text-[12px] font-medium text-slate-600 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={saveToLibrary}
+                    onChange={(e) => setSaveToLibrary(e.target.checked)}
+                    className="accent-[#D90429]"
+                  />
+                  <span>इस फ़ोटो को Media Library में भी सेव करें</span>
+                </label>
+
+                {uploadingImage && (
+                  <div className="space-y-1">
+                    <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                      <div
+                        className="h-full bg-[#D90429] transition-all duration-200"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] font-bold text-slate-500">
+                      WebP/JPEG ऑप्टिमाइज़ेशन जारी... {uploadProgress}%
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={() => void handleApplyCropAndCompress()}
+                    className="flex-1 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[12.5px] font-bold disabled:opacity-60"
+                  >
+                    {uploadingImage ? 'कंप्रेस हो रहा...' : 'क्रॉप और कंप्रेस लागू करें'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={handleCancelCrop}
+                    className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[12.5px] font-bold"
+                  >
+                    रद्द करें
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Upload Error + Retry */}
+            {imageUploadError && (
+              <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-[12px] text-[#D90429] space-y-1.5">
+                <p className="font-semibold">{imageUploadError}</p>
+                {pendingFile && (
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyCropAndCompress()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#D90429] text-white text-[11px] font-bold"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>पुनः प्रयास करें (Retry)</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Current Featured Image Preview */}
+            {!pendingRawPreview && (
+              <div className="space-y-2">
+                {imageUrl && !imgPreviewFailed ? (
+                  <div className="relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900">
+                    <img
+                      src={imageUrl}
+                      alt={imageCaption || title || 'Featured Preview'}
+                      referrerPolicy="no-referrer"
+                      style={{ objectPosition: imageFocalPoint }}
+                      onError={() => setImgPreviewFailed(true)}
+                      className="w-full aspect-[16/9] object-cover"
+                    />
+                    {hasImageChanged && (
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-emerald-600 text-white text-[10.5px] font-bold shadow">
+                        नया फ़ोटो (सेव करने के लिए तैयार)
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="w-full aspect-[16/9] rounded-lg border-2 border-dashed border-slate-300 dark:border-slate-600 flex flex-col items-center justify-center text-slate-400 text-[12.5px] p-4 text-center">
+                    <ImageIcon className="w-7 h-7 mb-1 opacity-70" />
+                    <span>
+                      {imgPreviewFailed
+                        ? 'इमेज लोड नहीं हुई — कृपया नया फ़ोटो अपलोड करें या सही HTTPS लिंक दें'
+                        : 'अभी कोई फ़ीचर्ड फ़ोटो चयनित नहीं है'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Compression Metrics Banner */}
+                {compressionStats && (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-[11.5px] space-y-1">
+                    <div className="flex items-center justify-between font-bold text-emerald-800 dark:text-emerald-300">
+                      <span className="inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>ऑटो-कंप्रेस्ड ({compressionStats.compressionPercent}% बचत)</span>
+                      </span>
+                      <span>
+                        {compressionStats.featured.width}×{compressionStats.featured.height}{' '}
+                        {compressionStats.featured.format.toUpperCase()}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300 tabular-nums">
+                      मूल: {formatFileSize(compressionStats.originalSizeBytes)} → फ़ीचर्ड:{' '}
+                      <strong>
+                        {formatFileSize(
+                          estimateDataUrlBinaryBytes(compressionStats.featured.dataUrl)
+                        )}
+                      </strong>{' '}
+                      · थंबनेल (640×360):{' '}
+                      <strong>
+                        {formatFileSize(
+                          estimateDataUrlBinaryBytes(compressionStats.thumbnail.dataUrl)
+                        )}
+                      </strong>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleDownloadSocialJpeg}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0D1B3E] dark:text-sky-300 hover:underline pt-0.5"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>
+                        1200×630 OG JPEG डाउनलोड करें (
+                        {formatFileSize(
+                          estimateDataUrlBinaryBytes(compressionStats.socialJpeg.dataUrl)
+                        )}
+                        )
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Action Buttons: Upload/Replace, Cancel Replace, Remove */}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[12.5px] font-bold"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>{imageUrl ? 'फ़ोटो बदलें (Upload)' : 'फ़ोटो अपलोड करें'}</span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleSelectImageFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+                  {hasImageChanged && (
+                    <button
+                      type="button"
+                      onClick={handleCancelReplacement}
+                      title="पुरानी फ़ोटो वापस लाएं"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[12px] font-bold text-slate-700 dark:text-slate-200"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>पुरानी</span>
+                    </button>
+                  )}
+                  {imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImageUrl('');
+                        setThumbnailUrl('');
+                        setCompressionStats(null);
+                        setImgPreviewFailed(false);
+                      }}
+                      title="फ़ोटो हटाएं"
+                      className="p-2 rounded-lg border border-red-200 dark:border-red-900 text-[#D90429] hover:bg-red-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Searchable Media Library Picker */}
+            {showMediaPicker && (
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="search"
+                    value={mediaSearch}
+                    onChange={(e) => setMediaSearch(e.target.value)}
+                    placeholder="लाइब्रेरी में फ़ोटो खोजें..."
+                    className="w-full pl-8 pr-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[12px] dark:text-white"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto">
+                  {filteredMedia.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setImageUrl(m.url);
+                        setThumbnailUrl('');
+                        setImgPreviewFailed(false);
+                        setCompressionStats(null);
+                        if (m.caption) setImageCaption(m.caption);
+                        if (m.credit) setImageCredit(m.credit);
+                        setShowMediaPicker(false);
+                      }}
+                      title={m.title}
+                      className="rounded overflow-hidden border hover:border-[#D90429] aspect-[4/3] bg-slate-200 dark:bg-slate-800"
+                    >
+                      <img
+                        src={m.url}
+                        alt={m.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <input
+              type="text"
+              value={imageUrl.startsWith('data:image/') ? '' : imageUrl}
+              onChange={(e) => {
+                setImageUrl(e.target.value);
+                setThumbnailUrl('');
+                setImgPreviewFailed(false);
+                setCompressionStats(null);
+              }}
+              placeholder={
+                imageUrl.startsWith('data:image/')
+                  ? '✓ अपलोड की गई कंप्रेस्ड फ़ोटो सेट है (नया HTTPS URL पेस्ट करने के लिए यहाँ लिखें)'
+                  : 'या सीधे HTTPS इमेज URL पेस्ट करें...'
+              }
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+            />
+            <input
+              type="text"
+              value={imageCaption}
+              onChange={(e) => setImageCaption(e.target.value)}
+              placeholder="फ़ोटो कैप्शन / Alt Text (SEO व WhatsApp के लिए)"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+            />
+            <input
+              type="text"
+              value={imageCredit}
+              onChange={(e) => setImageCredit(e.target.value)}
+              placeholder="फ़ोटो क्रेडिट"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={videoUrl}
+                onChange={(e) => setVideoUrl(e.target.value)}
+                placeholder="YouTube Embed URL"
+                className="col-span-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+              />
+              <input
+                type="text"
+                value={videoDuration}
+                onChange={(e) => setVideoDuration(e.target.value)}
+                placeholder="04:36"
+                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+              />
+            </div>
+          </div>
+
           {/* Publishing Controls */}
           <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3.5">
             <h3 className="text-[15px] font-extrabold text-[#0D1B3E] dark:text-white">
@@ -651,10 +1330,22 @@ export function AdminNewsEditor({
               </select>
             </div>
 
+            <div>
+              <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                प्रकाशन दिनांक/समय (Published At)
+              </label>
+              <input
+                type="datetime-local"
+                value={publishedAt}
+                onChange={(e) => setPublishedAt(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+              />
+            </div>
+
             {status === 'scheduled' && (
               <div>
                 <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  प्रकाशन समय (Schedule Date/Time)
+                  शेड्यूल समय (Schedule Date/Time)
                 </label>
                 <input
                   type="datetime-local"
@@ -759,95 +1450,6 @@ export function AdminNewsEditor({
                   <span>{label as string}</span>
                 </label>
               ))}
-            </div>
-          </div>
-
-          {/* Featured Image & Video */}
-          <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-[15px] font-extrabold text-[#0D1B3E] dark:text-white">
-                मीडिया (फ़ोटो व वीडियो)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowMediaPicker((p) => !p)}
-                className="inline-flex items-center gap-1 text-[12px] font-bold text-[#D90429] hover:underline"
-              >
-                <ImageIcon className="w-3.5 h-3.5" />
-                <span>लाइब्रेरी से चुनें</span>
-              </button>
-            </div>
-
-            {showMediaPicker && (
-              <div className="grid grid-cols-3 gap-2 p-2 rounded-lg bg-slate-50 dark:bg-[#0F172A] max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-700">
-                {mediaLibrary.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      setImageUrl(m.url);
-                      if (m.caption) setImageCaption(m.caption);
-                      if (m.credit) setImageCredit(m.credit);
-                      setShowMediaPicker(false);
-                    }}
-                    className="rounded overflow-hidden border hover:border-[#D90429] aspect-[4/3]"
-                  >
-                    <img
-                      src={m.url}
-                      alt={m.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {imageUrl && (
-              <img
-                src={imageUrl}
-                alt="Preview"
-                referrerPolicy="no-referrer"
-                className="w-full aspect-[16/10] object-cover rounded-lg border border-slate-200 dark:border-slate-700"
-              />
-            )}
-
-            <input
-              type="text"
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="Featured Image URL या /src/assets/..."
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-            />
-            <input
-              type="text"
-              value={imageCaption}
-              onChange={(e) => setImageCaption(e.target.value)}
-              placeholder="फ़ोटो कैप्शन"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-            />
-            <input
-              type="text"
-              value={imageCredit}
-              onChange={(e) => setImageCredit(e.target.value)}
-              placeholder="फ़ोटो क्रेडिट"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="text"
-                value={videoUrl}
-                onChange={(e) => setVideoUrl(e.target.value)}
-                placeholder="YouTube Embed URL"
-                className="col-span-2 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-              />
-              <input
-                type="text"
-                value={videoDuration}
-                onChange={(e) => setVideoDuration(e.target.value)}
-                placeholder="04:36"
-                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
-              />
             </div>
 
             <input

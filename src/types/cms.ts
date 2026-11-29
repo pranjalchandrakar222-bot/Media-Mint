@@ -29,8 +29,11 @@ export interface Article {
   authorId?: string;
   source: string;
   imageUrl?: string;
+  thumbnailUrl?: string;
   imageCaption?: string;
   imageCredit?: string;
+  imageFocalPoint?: string;
+  socialImageUrl?: string;
   videoUrl?: string;
   videoDuration?: string;
   tags: string[];
@@ -120,6 +123,10 @@ export interface MediaItem {
   altText?: string;
   caption?: string;
   credit?: string;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  format?: string;
   uploadedAt: string;
 }
 
@@ -135,6 +142,12 @@ export interface SiteSettings {
   hiddenSections: string[];
   contactEmail: string;
   contactPhone: string;
+  officeAddress?: string;
+  editorName?: string;
+  grievanceOfficer?: string;
+  grievanceEmail?: string;
+  gaMeasurementId?: string;
+  gscVerificationCode?: string;
 }
 
 export interface CitizenSubmission {

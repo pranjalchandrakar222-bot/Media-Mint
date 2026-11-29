@@ -38,11 +38,13 @@ import {
   getCategoryBadgeColor,
   getCategoryName,
 } from '../utils/formatters';
+import { resolveArticleThumbnail } from '../utils/imageCompression';
 import { NewsImage } from './NewsImage';
 import { TestAdSlot } from './TestAdSlot';
 
 interface HomePortalProps {
   articles: Article[];
+  recentArticles?: Article[];
   categories: Category[];
   ads: Advertisement[];
   settings: SiteSettings;
@@ -73,34 +75,44 @@ const DEFAULT_SECTION_ORDER = [
   'citizen_newsletter',
 ] as const;
 
-/** Geographically accurate Chhattisgarh map silhouette (Balrampur-Jashpur NE crest, Koriya lobe, Raipur-Mahasamund waist, Bastar-Bijapur-Sukma tail) */
+/** Clean non-map regional landmark badge for Chhattisgarh (no map silhouette) */
 function ChhattisgarhIcon() {
   return (
     <svg
-      viewBox="0 0 80 114"
+      viewBox="0 0 36 36"
       className="w-8 h-8 text-[#EA580C]"
-      fill="currentColor"
+      fill="none"
       aria-hidden="true"
     >
-      <path d="M58.5 4 L64.5 14.5 L69.7 26.5 L61.2 36 L56.8 46 L52.4 51 L43.8 61 L38.6 72.5 L38.3 86.2 L32.8 95.3 L26 108.5 L18.8 98.5 L10.2 90 L14.5 79 L18.4 68 L14.6 59 L15.5 47 L22.7 34.5 L30.3 25.7 L32.8 14.2 L41.9 8.6 L50.5 6.5 Z" />
+      <circle cx="18" cy="18" r="16" className="fill-orange-500/12" />
+      <path
+        d="M18 7.5C13.86 7.5 10.5 10.77 10.5 14.8C10.5 20.1 18 28.5 18 28.5C18 28.5 25.5 20.1 25.5 14.8C25.5 10.77 22.14 7.5 18 7.5Z"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+        fill="currentColor"
+        fillOpacity="0.16"
+      />
+      <circle cx="18" cy="14.6" r="3" fill="currentColor" />
     </svg>
   );
 }
 
-/** Geographically accurate India map silhouette (full J&K-Ladakh crown, Gujarat Kutch/Saurashtra, Deccan peninsula to Kanyakumari, Seven Sisters Northeast, islands) */
+/** Clean non-map national flag emblem for Desh / India news (no map silhouette) */
 function IndiaMapIcon() {
   return (
     <svg
-      viewBox="0 0 100 110"
-      className="w-8 h-8 text-[#F97316]"
-      fill="currentColor"
+      viewBox="0 0 36 36"
+      className="w-8 h-8"
+      fill="none"
       aria-hidden="true"
     >
-      <path d="M18.7 5.3 L24.8 4.2 L31 8 L37 9.3 L41 13.3 L37.9 19.6 L38.6 23.9 L44.7 27.2 L41.9 31.5 L52.3 36.5 L65.4 39.1 L66.6 34.8 L68.8 36.8 L71.5 38.4 L77.3 37.8 L82.8 33.1 L90.4 30.2 L94.7 34.1 L91 37.1 L87.7 40.8 L86.2 46.4 L81.9 54.3 L79.1 48.7 L76.4 51 L75.8 46.7 L79.5 44.1 L72.1 43.8 L71.5 40.8 L67.2 40.1 L68.8 47.1 L69.1 55 L64.5 55.7 L62.4 60 L56.9 63.3 L51.7 68.6 L45 74.2 L41.9 79.2 L42.5 83.8 L41 93.1 L36.1 96.7 L34 100.8 L30.3 94.7 L25.8 84.5 L22.7 75.9 L19.6 63.9 L19 55.3 L18.7 53.3 L15.7 58 L8.1 53.7 L12 51.7 L6.5 49 L13.8 45.4 L11.7 38.1 L19.6 32.8 L25.1 22.5 L23.9 17.2 L21.8 12.6 Z" />
-      <circle cx="21" cy="91.5" r="1.6" />
-      <circle cx="82" cy="83.5" r="1.6" />
-      <circle cx="83.2" cy="90.5" r="1.6" />
-      <circle cx="84.5" cy="97.5" r="1.5" />
+      <circle cx="18" cy="18" r="16" fill="#FFF7ED" />
+      <rect x="9" y="9" width="2.2" height="19" rx="1.1" fill="#0D1B3E" />
+      <rect x="11.2" y="10" width="16.5" height="4.2" rx="0.8" fill="#FF9933" />
+      <rect x="11.2" y="14.2" width="16.5" height="4.2" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="0.5" />
+      <rect x="11.2" y="18.4" width="16.5" height="4.2" rx="0.8" fill="#138808" />
+      <circle cx="19.45" cy="16.3" r="1.45" stroke="#000080" strokeWidth="1" />
     </svg>
   );
 }
@@ -173,9 +185,10 @@ function CategorySpotlightColumn({
       >
         <div className="relative rounded-xl overflow-hidden">
           <NewsImage
-            src={lead.imageUrl}
+            src={resolveArticleThumbnail(lead)}
             alt={lead.title}
             aspectClass="aspect-[16/9]"
+            focalPoint={lead.imageFocalPoint}
           />
           <span
             className={`absolute bottom-2 left-2 px-2 py-0.5 rounded text-[11px] font-bold ${getCategoryBadgeColor(
@@ -215,10 +228,11 @@ function CategorySpotlightColumn({
             >
               <div className="w-24 h-16 rounded-lg overflow-hidden shrink-0">
                 <NewsImage
-                  src={story.imageUrl}
+                  src={resolveArticleThumbnail(story)}
                   alt={story.title}
                   aspectClass="w-full h-full"
                   className="w-full h-full"
+                  focalPoint={story.imageFocalPoint}
                 />
               </div>
               <div className="min-w-0 flex-1">
@@ -284,9 +298,10 @@ function CompactCategoryColumn({
       >
         <div className="rounded-xl overflow-hidden">
           <NewsImage
-            src={lead.imageUrl}
+            src={resolveArticleThumbnail(lead)}
             alt={lead.title}
             aspectClass="aspect-[16/10]"
+            focalPoint={lead.imageFocalPoint}
           />
         </div>
         <h4 className="text-[14.5px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug mt-2.5 line-clamp-2 transition-colors">
@@ -326,6 +341,7 @@ function CompactCategoryColumn({
 
 export function HomePortal({
   articles,
+  recentArticles = [],
   categories,
   ads,
   settings,
@@ -558,6 +574,7 @@ export function HomePortal({
                 alt={activeSlide.title}
                 aspectClass="w-full h-full"
                 className="w-full h-full"
+                focalPoint={activeSlide.imageFocalPoint}
                 priority
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/10" />
@@ -644,10 +661,11 @@ export function HomePortal({
               >
                 <div className="w-[118px] sm:w-[132px] h-[94px] sm:h-[104px] rounded-lg overflow-hidden shrink-0">
                   <NewsImage
-                    src={item.imageUrl}
+                    src={resolveArticleThumbnail(item)}
                     alt={item.title}
                     aspectClass="w-full h-full"
                     className="w-full h-full"
+                    focalPoint={item.imageFocalPoint}
                   />
                 </div>
                 <div className="flex flex-col justify-between min-w-0 flex-1 h-full py-0.5">
@@ -791,10 +809,11 @@ export function HomePortal({
                 >
                   <div className="w-[106px] sm:w-[116px] h-[84px] rounded-lg overflow-hidden shrink-0">
                     <NewsImage
-                      src={item.imageUrl}
+                      src={resolveArticleThumbnail(item)}
                       alt={item.title}
                       aspectClass="w-full h-full"
                       className="w-full h-full"
+                      focalPoint={item.imageFocalPoint}
                     />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -948,9 +967,10 @@ export function HomePortal({
                 >
                   <div className="relative rounded-xl overflow-hidden">
                     <NewsImage
-                      src={card.imageUrl}
+                      src={resolveArticleThumbnail(card)}
                       alt={card.title}
                       aspectClass="aspect-[16/10]"
+                      focalPoint={card.imageFocalPoint}
                     />
                     <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-[#D90429] text-white text-[11px] font-bold">
                       {card.subcategory || 'छत्तीसगढ़'}
@@ -988,10 +1008,11 @@ export function HomePortal({
                 >
                   <div className="w-20 h-16 rounded-lg overflow-hidden shrink-0">
                     <NewsImage
-                      src={card.imageUrl}
+                      src={resolveArticleThumbnail(card)}
                       alt={card.title}
                       aspectClass="w-full h-full"
                       className="w-full h-full"
+                      focalPoint={card.imageFocalPoint}
                     />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -1037,9 +1058,10 @@ export function HomePortal({
             >
               <div className="relative rounded-xl overflow-hidden">
                 <NewsImage
-                  src={videoHighlight.imageUrl}
+                  src={resolveArticleThumbnail(videoHighlight)}
                   alt={videoHighlight.title}
                   aspectClass="aspect-[16/9]"
+                  focalPoint={videoHighlight.imageFocalPoint}
                 />
                 <div className="absolute inset-0 bg-black/25 group-hover:bg-black/35 transition-colors flex items-center justify-center">
                   <span className="w-13 h-13 rounded-full bg-[#D90429]/95 group-hover:scale-105 text-white flex items-center justify-center shadow-lg transition-transform ring-4 ring-white/40">
@@ -1072,10 +1094,11 @@ export function HomePortal({
                 >
                   <div className="relative w-20 h-14 rounded-lg overflow-hidden shrink-0">
                     <NewsImage
-                      src={vid.imageUrl}
+                      src={resolveArticleThumbnail(vid)}
                       alt={vid.title}
                       aspectClass="w-full h-full"
                       className="w-full h-full"
+                      focalPoint={vid.imageFocalPoint}
                     />
                     <span className="absolute inset-0 bg-black/30 flex items-center justify-center">
                       <Play className="w-3.5 h-3.5 text-white fill-current" />
@@ -1306,10 +1329,11 @@ export function HomePortal({
               >
                 <div className="w-24 h-20 rounded-lg overflow-hidden shrink-0">
                   <NewsImage
-                    src={item.imageUrl}
+                    src={resolveArticleThumbnail(item)}
                     alt={item.title}
                     aspectClass="w-full h-full"
                     className="w-full h-full"
+                    focalPoint={item.imageFocalPoint}
                   />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1472,6 +1496,45 @@ export function HomePortal({
       {effectiveOrder
         .filter((key) => !hidden.has(key) && sectionRenderers[key])
         .map((key) => sectionRenderers[key]())}
+
+      {recentArticles.length > 0 && (
+        <section
+          aria-label="हाल ही में पढ़ी गईं खबरें"
+          className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs"
+        >
+          <SectionHeading
+            title={language === 'hi' ? 'हाल ही में पढ़ी गईं खबरें' : 'Recently Viewed Articles'}
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {recentArticles.slice(0, 4).map((recent) => (
+              <button
+                key={recent.id}
+                type="button"
+                onClick={() => onOpenArticle(recent)}
+                className="group text-left flex items-start gap-2.5 p-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 hover:bg-red-50/60 dark:hover:bg-slate-800 transition-colors"
+              >
+                <div className="w-18 h-14 rounded-lg overflow-hidden shrink-0">
+                  <NewsImage
+                    src={resolveArticleThumbnail(recent)}
+                    alt={recent.title}
+                    aspectClass="w-full h-full"
+                    className="w-full h-full"
+                    focalPoint={recent.imageFocalPoint}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <span className="text-[10.5px] font-bold text-[#D90429] block truncate">
+                    {getCategoryName(recent.category, categories, language)}
+                  </span>
+                  <h4 className="text-[12.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 mt-0.5">
+                    {recent.title}
+                  </h4>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

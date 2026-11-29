@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="108" fill="#FFFFFF" />
+  <rect x="28" y="28" width="456" height="456" rx="88" fill="#FFFFFF" stroke="#0D1B3E" stroke-width="24" />
+  <rect x="58" y="58" width="396" height="396" rx="64" fill="#F8FAFC" stroke="#0D1B3E" stroke-width="8" />
+  <rect x="116" y="102" width="280" height="14" rx="7" fill="#D90429" />
+  <text x="256" y="206" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="800" font-size="78" fill="#0D1B3E" letter-spacing="2">MEDIA</text>
+  <text x="256" y="294" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="800" font-size="88" fill="#0D1B3E" letter-spacing="4">MINT</text>
+  <text x="256" y="368" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="800" font-size="56" fill="#D90429" letter-spacing="6">NEWS</text>
+  <rect x="156" y="396" width="200" height="10" rx="5" fill="#0D1B3E" opacity="0.25" />
+</svg>

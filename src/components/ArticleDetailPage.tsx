@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Bookmark,
   BookmarkCheck,
   Calendar,
@@ -33,6 +34,8 @@ import {
   getCategoryName,
   isSafeHttpUrl,
 } from '../utils/formatters';
+import { resolveArticleThumbnail } from '../utils/imageCompression';
+import { buildCanonicalUrl } from '../utils/seoManager';
 import { NewsImage } from './NewsImage';
 import { TestAdSlot } from './TestAdSlot';
 
@@ -73,20 +76,54 @@ export function ArticleDetailPage({
   onOpenAdvertise,
   onRequestLogin,
 }: ArticleDetailPageProps) {
-  const [fontScale, setFontScale] = useState<'sm' | 'md' | 'lg'>('md');
+  const [fontScale, setFontScale] = useState<'sm' | 'md' | 'lg'>(() => {
+    try {
+      const saved = localStorage.getItem('mmn_font_scale');
+      if (saved === 'sm' || saved === 'md' || saved === 'lg') return saved;
+    } catch {
+      // Ignore storage error
+    }
+    return 'md';
+  });
+  const [readProgress, setReadProgress] = useState<number>(0);
+  const [showBackToTop, setShowBackToTop] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [postingComment, setPostingComment] = useState(false);
 
+  const handleSetFontScale = (scale: 'sm' | 'md' | 'lg') => {
+    setFontScale(scale);
+    try {
+      localStorage.setItem('mmn_font_scale', scale);
+    } catch {
+      // Ignore storage error
+    }
+  };
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    setReadProgress(0);
     return () => {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
     };
   }, [article.id]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+      const docHeight =
+        document.documentElement.scrollHeight - document.documentElement.clientHeight;
+      const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrollTop / docHeight) * 100)) : 0;
+      setReadProgress(pct);
+      setShowBackToTop(scrollTop > 450);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const published = allArticles.filter((a) => a.status === 'published');
   const currentIdx = published.findIndex((a) => a.id === article.id);
@@ -133,8 +170,7 @@ export function ArticleDetailPage({
     window.speechSynthesis.speak(utterance);
   };
 
-  const shareUrl =
-    typeof window !== 'undefined' ? window.location.href : '';
+  const shareUrl = buildCanonicalUrl(`/news/${encodeURIComponent(article.id)}`);
   const shareText = encodeURIComponent(`${article.title} — MediaMintNews`);
   const shareEncodedUrl = encodeURIComponent(shareUrl);
 
@@ -169,6 +205,16 @@ export function ArticleDetailPage({
 
   return (
     <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 py-4 sm:py-5 pb-20 md:pb-14">
+      {/* Reading Progress Bar */}
+      <div
+        aria-hidden="true"
+        className="fixed top-0 left-0 right-0 h-1 bg-transparent z-50 pointer-events-none no-print"
+      >
+        <div
+          className="h-full bg-[#D90429] transition-[width] duration-150 ease-out"
+          style={{ width: `${readProgress}%` }}
+        />
+      </div>
       {/* Top Article Leaderboard Test Ad */}
       <div className="mb-4">
         <TestAdSlot
@@ -288,7 +334,7 @@ export function ArticleDetailPage({
           <div className="mt-4 py-3 border-y border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2.5 no-print">
             <div className="flex flex-wrap items-center gap-1.5">
               <a
-                href={`https://wa.me/?text=${shareText}%20${shareEncodedUrl}`}
+                href={`https://wa.me/?text=${shareText}%0A%0A${shareEncodedUrl}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-2.5 py-1.5 rounded-lg bg-[#25D366] text-white text-[12px] font-bold hover:opacity-90"
@@ -310,6 +356,14 @@ export function ArticleDetailPage({
                 className="px-2.5 py-1.5 rounded-lg bg-[#0F172A] text-white text-[12px] font-bold hover:opacity-90"
               >
                 X
+              </a>
+              <a
+                href={`https://t.me/share/url?url=${shareEncodedUrl}&text=${shareText}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1.5 rounded-lg bg-[#0088CC] text-white text-[12px] font-bold hover:opacity-90"
+              >
+                Telegram
               </a>
               <button
                 type="button"
@@ -368,7 +422,7 @@ export function ArticleDetailPage({
                   <button
                     key={sc}
                     type="button"
-                    onClick={() => setFontScale(sc)}
+                    onClick={() => handleSetFontScale(sc)}
                     className={`px-2 py-1 text-[12px] font-bold ${
                       fontScale === sc
                         ? 'bg-[#0D1B3E] text-white'
@@ -399,6 +453,7 @@ export function ArticleDetailPage({
                       ? 'contain'
                       : 'cover'
                   }
+                  focalPoint={article.imageFocalPoint}
                   priority
                 />
               </div>
@@ -671,10 +726,11 @@ export function ArticleDetailPage({
                   >
                     <div className="w-20 h-16 rounded-lg overflow-hidden shrink-0">
                       <NewsImage
-                        src={rel.imageUrl}
+                        src={resolveArticleThumbnail(rel)}
                         alt={rel.title}
                         aspectClass="w-full h-full"
                         className="w-full h-full"
+                        focalPoint={rel.imageFocalPoint}
                       />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -692,6 +748,18 @@ export function ArticleDetailPage({
           )}
         </aside>
       </div>
+
+      {/* Floating Back to Top Button */}
+      {showBackToTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="शीर्ष पर जाएँ"
+          className="fixed bottom-20 md:bottom-6 right-4 z-40 w-10 h-10 rounded-full bg-[#0D1B3E] hover:bg-[#D90429] text-white shadow-lg flex items-center justify-center transition-colors no-print"
+        >
+          <ArrowUp className="w-5 h-5" />
+        </button>
+      )}
     </div>
   );
 }

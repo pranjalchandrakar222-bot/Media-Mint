@@ -18,6 +18,7 @@ import { CG_DISTRICTS } from '../data/seedCatalog';
 import type { Category, LanguageMode, SiteSettings } from '../types/cms';
 import { formatPortalDate } from '../utils/formatters';
 import { MediaMintLogo } from './MediaMintLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface PortalHeaderProps {
   settings: SiteSettings;
@@ -189,6 +190,8 @@ export function PortalHeader({
                 {language === 'hi' ? 'सहयोग करें' : 'Contribute'}
               </button>
             </div>
+
+            <PWAInstallButton variant="header" />
 
             <button
               type="button"
@@ -654,27 +657,30 @@ export function PortalHeader({
                 })}
             </div>
 
-            <div className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenAdmin();
-                  setMobileDrawerOpen(false);
-                }}
-                className="flex-1 py-2.5 rounded-lg bg-[#0D1B3E] text-white text-xs font-bold text-center"
-              >
-                Admin Login (/admin/login)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenAuth();
-                  setMobileDrawerOpen(false);
-                }}
-                className="px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0D1B3E] dark:text-white"
-              >
-                {currentUser ? 'खाता' : 'लॉगिन'}
-              </button>
+            <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <PWAInstallButton variant="drawer" />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAdmin();
+                    setMobileDrawerOpen(false);
+                  }}
+                  className="flex-1 py-2.5 rounded-lg bg-[#0D1B3E] text-white text-xs font-bold text-center"
+                >
+                  Admin Login (/admin/login)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAuth();
+                    setMobileDrawerOpen(false);
+                  }}
+                  className="px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0D1B3E] dark:text-white"
+                >
+                  {currentUser ? 'खाता' : 'लॉगिन'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

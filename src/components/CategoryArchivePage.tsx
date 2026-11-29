@@ -13,6 +13,7 @@ import {
   getCategoryBadgeColor,
   getCategoryName,
 } from '../utils/formatters';
+import { resolveArticleThumbnail } from '../utils/imageCompression';
 import { NewsImage } from './NewsImage';
 import { TestAdSlot } from './TestAdSlot';
 
@@ -252,9 +253,10 @@ export function CategoryArchivePage({
                 >
                   <div className="relative">
                     <NewsImage
-                      src={article.imageUrl}
+                      src={resolveArticleThumbnail(article)}
                       alt={article.title}
                       aspectClass="aspect-[16/10]"
+                      focalPoint={article.imageFocalPoint}
                     />
                     <span
                       className={`absolute bottom-2.5 left-2.5 px-2.5 py-0.5 rounded text-[11px] font-bold ${getCategoryBadgeColor(
