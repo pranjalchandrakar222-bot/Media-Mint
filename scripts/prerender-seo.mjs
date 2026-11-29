@@ -256,7 +256,6 @@ function buildRouteHtml(baseHtml, meta) {
     modifiedTime,
     section,
     noIndex = false,
-    bodyHtml = '',
     jsonLdObjects = [],
   } = meta;
 
@@ -324,14 +323,6 @@ function buildRouteHtml(baseHtml, meta) {
     html = html.replace(/(<meta\s+charset="UTF-8"[^>]*\/?>)/i, `$1\n    ${injectedHead}`);
   } else {
     html = html.replace(/<head>/i, `<head>\n    <meta charset="UTF-8" />\n    ${injectedHead}`);
-  }
-
-  // Inject semantic initial HTML inside #root (cleanly replaced by React createRoot on client mount)
-  if (bodyHtml && /<div id="root"><\/div>/i.test(html)) {
-    html = html.replace(
-      /<div id="root"><\/div>/i,
-      `<div id="root">${bodyHtml}</div>`
-    );
   }
   return html;
 }
@@ -479,21 +470,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ],
     };
 
-    const articleBodyHtml = [
-      `<main style="max-width:840px;margin:0 auto;padding:24px 16px;font-family:sans-serif">`,
-      `<nav aria-label="Breadcrumb"><a href="${CANONICAL_ORIGIN}/">होम</a> / <a href="${escapeHtml(categoryUrl)}">${escapeHtml(section)}</a></nav>`,
-      `<article>`,
-      `<h1>${escapeHtml(article.title)}</h1>`,
-      article.subheadline ? `<p>${escapeHtml(article.subheadline)}</p>` : '',
-      `<p><span>${escapeHtml(authorName)}</span> · <time datetime="${escapeHtml(datePublished)}">${escapeHtml(datePublished)}</time></p>`,
-      `<img src="${escapeHtml(ogImage.url)}" alt="${escapeHtml(article.title)}" width="1200" height="630" style="max-width:100%;height:auto" />`,
-      ...paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`),
-      `</article>`,
-      `</main>`,
-    ]
-      .filter(Boolean)
-      .join('');
-
     const html = buildRouteHtml(baseHtml, {
       title,
       ogTitle: article.title,
@@ -505,7 +481,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       publishedTime: datePublished,
       modifiedTime: dateModified,
       section,
-      bodyHtml: articleBodyHtml,
       jsonLdObjects: [newsArticleLd, breadcrumbLd],
     });
 
@@ -523,10 +498,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     const title = `${cat.nameHi} समाचार | ${SITE_NAME}`;
     const description =
       cat.description || `${SITE_NAME} पर ${cat.nameHi} की ताज़ा और विश्वसनीय हिंदी खबरें पढ़ें।`;
-
-    const catArticles = publishedArticles
-      .filter((a) => a.category === slug)
-      .slice(0, 20);
 
     const collectionLd = {
       '@context': 'https://schema.org',
@@ -546,20 +517,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ],
     };
 
-    const catBodyHtml = [
-      `<main style="max-width:960px;margin:0 auto;padding:24px 16px;font-family:sans-serif">`,
-      `<nav><a href="${CANONICAL_ORIGIN}/">होम</a></nav>`,
-      `<h1>${escapeHtml(cat.nameHi || slug)} समाचार</h1>`,
-      `<p>${escapeHtml(description)}</p>`,
-      `<ul>`,
-      ...catArticles.map(
-        (a) =>
-          `<li><a href="${CANONICAL_ORIGIN}/news/${encodeURIComponent(a.id)}">${escapeHtml(a.title)}</a></li>`
-      ),
-      `</ul>`,
-      `</main>`,
-    ].join('');
-
     const html = buildRouteHtml(baseHtml, {
       title,
       description,
@@ -567,7 +524,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ogType: 'website',
       ogImage: defaultOgObj,
       ogImageAlt: title,
-      bodyHtml: catBodyHtml,
       jsonLdObjects: [collectionLd, catBreadcrumbLd],
     });
 
@@ -580,22 +536,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     const videoUrl = `${CANONICAL_ORIGIN}/video`;
     const videoTitle = `वीडियो समाचार एवं ग्राउंड रिपोर्ट | ${SITE_NAME}`;
     const videoDesc = `${SITE_NAME} पर छत्तीसगढ़ और देश की ताज़ा वीडियो खबरें, बुलेटिन और ग्राउंड रिपोर्ट देखें।`;
-    const videoArticles = publishedArticles
-      .filter((a) => a.isVideo || Boolean(a.videoUrl))
-      .slice(0, 12);
-    const videoBodyHtml = [
-      `<main style="max-width:960px;margin:0 auto;padding:24px 16px;font-family:sans-serif">`,
-      `<nav><a href="${CANONICAL_ORIGIN}/">होम</a></nav>`,
-      `<h1>वीडियो समाचार एवं ग्राउंड रिपोर्ट</h1>`,
-      `<p>${escapeHtml(videoDesc)}</p>`,
-      `<ul>`,
-      ...videoArticles.map(
-        (a) =>
-          `<li><a href="${CANONICAL_ORIGIN}/news/${encodeURIComponent(a.id)}">${escapeHtml(a.title)}</a></li>`
-      ),
-      `</ul>`,
-      `</main>`,
-    ].join('');
 
     const videoHtml = buildRouteHtml(baseHtml, {
       title: videoTitle,
@@ -604,7 +544,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ogType: 'website',
       ogImage: defaultOgObj,
       ogImageAlt: videoTitle,
-      bodyHtml: videoBodyHtml,
       jsonLdObjects: [
         {
           '@context': 'https://schema.org',
@@ -623,7 +562,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   for (const tp of TRUST_PAGES) {
     const canonicalUrl = `${CANONICAL_ORIGIN}/${tp.slug}`;
     const title = `${tp.title} | ${SITE_NAME}`;
-    const trustBodyHtml = `<main style="max-width:840px;margin:0 auto;padding:24px 16px;font-family:sans-serif"><nav><a href="${CANONICAL_ORIGIN}/">होम</a></nav><h1>${escapeHtml(tp.title)}</h1><p>${escapeHtml(tp.desc)}</p></main>`;
     const html = buildRouteHtml(baseHtml, {
       title,
       description: tp.desc,
@@ -631,7 +569,6 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ogType: 'website',
       ogImage: defaultOgObj,
       ogImageAlt: title,
-      bodyHtml: trustBodyHtml,
       jsonLdObjects: [
         {
           '@context': 'https://schema.org',
@@ -667,70 +604,9 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     fs.writeFileSync(nr.file, html, 'utf8');
   }
 
-  // 6. Enrich dist/index.html with semantic initial crawler links (homepage canonical https://mediamintnews.com/)
-  {
-    const homeTitle = 'MediaMintNews — हिंदी समाचार | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें';
-    const homeDesc =
-      'MediaMintNews — छत्तीसगढ़, देश, दुनिया, राजनीति, बिजनेस, खेल, टेक्नोलॉजी और ताज़ा ब्रेकिंग न्यूज़ का विश्वसनीय हिंदी डिजिटल न्यूज़ पोर्टल।';
-    const homeBodyHtml = [
-      `<main style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:sans-serif">`,
-      `<h1>${escapeHtml(homeTitle)}</h1>`,
-      `<p>${escapeHtml(homeDesc)}</p>`,
-      `<nav aria-label="Categories">`,
-      ...categories.map(
-        (c) =>
-          `<a href="${CANONICAL_ORIGIN}/category/${encodeURIComponent(c.slug)}" style="margin-right:12px">${escapeHtml(c.nameHi || c.slug)}</a>`
-      ),
-      `</nav>`,
-      `<section><h2>ताज़ा खबरें</h2><ul>`,
-      ...publishedArticles.slice(0, 24).map(
-        (a) =>
-          `<li><a href="${CANONICAL_ORIGIN}/news/${encodeURIComponent(a.id)}">${escapeHtml(a.title)}</a></li>`
-      ),
-      `</ul></section>`,
-      `<footer>`,
-      ...TRUST_PAGES.map(
-        (tp) =>
-          `<a href="${CANONICAL_ORIGIN}/${tp.slug}" style="margin-right:12px">${escapeHtml(tp.title)}</a>`
-      ),
-      `</footer>`,
-      `</main>`,
-    ].join('');
+  // Note: dist/index.html is intentionally NEVER modified or overwritten — it remains the pristine Vite React SPA HTML!
 
-    const homeHtml = buildRouteHtml(baseHtml, {
-      title: homeTitle,
-      description: homeDesc,
-      canonicalUrl: `${CANONICAL_ORIGIN}/`,
-      ogType: 'website',
-      ogImage: defaultOgObj,
-      ogImageAlt: 'MediaMintNews — हिंदी डिजिटल न्यूज़ पोर्टल',
-      bodyHtml: homeBodyHtml,
-      jsonLdObjects: [
-        {
-          '@context': 'https://schema.org',
-          '@type': 'NewsMediaOrganization',
-          name: SITE_NAME,
-          url: `${CANONICAL_ORIGIN}/`,
-          logo: {
-            '@type': 'ImageObject',
-            url: `${CANONICAL_ORIGIN}/pwa-512x512.png`,
-            width: 512,
-            height: 512,
-          },
-        },
-        {
-          '@context': 'https://schema.org',
-          '@type': 'WebSite',
-          name: SITE_NAME,
-          url: `${CANONICAL_ORIGIN}/`,
-          inLanguage: 'hi-IN',
-        },
-      ],
-    });
-    fs.writeFileSync(indexHtmlPath, homeHtml, 'utf8');
-  }
-
-  // 7. Generate valid XML sitemap into both public/sitemap.xml and dist/sitemap.xml
+  // 6. Generate valid XML sitemap into both public/sitemap.xml and dist/sitemap.xml
   const sitemapRes = await generateSitemap({
     rootDir,
     distDir,
