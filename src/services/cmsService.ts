@@ -650,3 +650,33 @@ export async function seedCatalogToFirestore(): Promise<number> {
     handleFirestoreError(err, OperationType.WRITE, 'batch_seed');
   }
 }
+
+/**
+ * Safely syncs ONLY seed articles whose IDs are missing from Firestore,
+ * preserving all existing admin-edited articles and conserving Spark write quota.
+ */
+export async function syncMissingSeedArticlesToFirestore(
+  existingIds: Set<string>
+): Promise<number> {
+  const missing = DEFAULT_ARTICLES.filter((a) => !existingIds.has(a.id));
+  if (missing.length === 0) return 0;
+
+  const CHUNK_SIZE = 350;
+  try {
+    for (let i = 0; i < missing.length; i += CHUNK_SIZE) {
+      const chunk = missing.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const article of chunk) {
+        batch.set(
+          doc(db, 'articles', article.id),
+          stripUndefined(article as unknown as Record<string, unknown>)
+        );
+      }
+      await batch.commit();
+    }
+    return missing.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'batch_sync_missing_articles');
+  }
+}
+

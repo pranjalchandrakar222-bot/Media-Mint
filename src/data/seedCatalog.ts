@@ -14,6 +14,7 @@ import { NEWS_ARTICLES_PART_2B } from './newsArticlesPart2b';
 import { NEWS_ARTICLES_PART_3A } from './newsArticlesPart3a';
 import { NEWS_ARTICLES_PART_3B } from './newsArticlesPart3b';
 import { TODAY_UPLOADED_NEWS } from './todayUploadedNews';
+import { LATEST_4H_NEWS } from './latest4hNews';
 import { CG_ALL_33_DISTRICTS, CG_DISTRICTS_ARTICLES } from './cgDistrictsNews';
 
 export { PORTAL_IMAGES, CG_ALL_33_DISTRICTS };
@@ -204,6 +205,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 ];
 
 export const DEFAULT_ARTICLES: Article[] = [
+  ...LATEST_4H_NEWS,
   ...TODAY_UPLOADED_NEWS,
   ...NEWS_ARTICLES_PART_1,
   ...NEWS_ARTICLES_PART_2A,
@@ -215,15 +217,37 @@ export const DEFAULT_ARTICLES: Article[] = [
 
 export const DEFAULT_BREAKING_ALERTS: BreakingAlert[] = [
   {
-    id: 'brk-parliament-850-seats',
-    headline: '30 नवंबर से संसद का विशेष सत्र: लोकसभा सीटें 543 से बढ़ाकर 850 करने का परिसीमन विधेयक तैयार',
-    summary: 'संविधान (132वां संशोधन) विधेयक 2026 को लेकर सत्तापक्ष और विपक्ष ने अपने सांसदों को जारी किया तीन-लाइन व्हिप।',
-    category: 'desh',
-    location: 'नई दिल्ली',
-    articleId: 'desh-parliament-special-session-850-seats',
+    id: 'brk-cg-eow-200kg-gold',
+    headline: 'छत्तीसगढ़ शराब घोटाला जांच में बड़ा खुलासा: EOW पूछताछ में अवैध कमाई से 200 किलो से अधिक सोना खरीदने की बात आई सामने',
+    summary: 'आरोपी कारोबारी विकास अग्रवाल की रिमांड के दौरान बुलियन नेटवर्क और मनी ट्रेल के अहम सुराग मिले।',
+    category: 'chhattisgarh',
+    location: 'रायपुर',
+    articleId: 'fresh-4h-chhattisgarh-1',
     priority: 1,
     active: true,
-    timestamp: hoursAgo(0.2),
+    timestamp: '2026-11-29T12:24:00.000Z',
+  },
+  {
+    id: 'brk-la-earthquake-5-0',
+    headline: 'अमेरिका के लॉस एंजिल्स में 5.0 तीव्रता का तेज भूकंप: घरों से बाहर निकले लोग, एयरपोर्ट पर उड़ानों के संचालन पर असर',
+    summary: 'कैलिफोर्निया के कई इलाकों में महसूस हुए तेज झटके; रनवे व बुनियादी ढांचे की सुरक्षा जांच जारी।',
+    category: 'duniya',
+    location: 'लॉस एंजिल्स',
+    articleId: 'fresh-4h-duniya-1',
+    priority: 2,
+    active: true,
+    timestamp: '2026-11-29T12:12:00.000Z',
+  },
+  {
+    id: 'brk-parliament-850-seats',
+    headline: '30 नवंबर से संसद का विशेष सत्र: पीएम मोदी ने मन की बात 140 में महिला सशक्तिकरण पर दिया जोर, परिसीमन बिल पर सियासी हलचल तेज',
+    summary: 'संविधान संशोधन विधेयकों को लेकर सत्तापक्ष और विपक्ष ने अपने सांसदों को जारी किया तीन-लाइन व्हिप।',
+    category: 'desh',
+    location: 'नई दिल्ली',
+    articleId: 'fresh-4h-desh-1',
+    priority: 3,
+    active: true,
+    timestamp: '2026-11-29T12:20:00.000Z',
   },
   {
     id: 'brk-rbi-daily-crr-cut',

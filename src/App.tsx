@@ -25,6 +25,7 @@ import {
   saveArticle,
   saveUserProfile,
   seedCatalogToFirestore,
+  syncMissingSeedArticlesToFirestore,
   submitCitizenReport,
   subscribeAdvertisements,
   subscribeArticles,
@@ -392,26 +393,18 @@ export default function App() {
     };
   }, [isAdmin, triggerBreakingNotification]);
 
-  // Auto-seed Firestore once if Super Admin signs in and Firestore is empty or missing latest 33-district / clean-image batch
+  // Auto-seed Firestore once if Super Admin signs in:
+  // - If Firestore is completely empty, seed full catalog.
+  // - Otherwise, safely sync ONLY missing seed articles (e.g. new 4h updates) without overwriting existing docs.
   useEffect(() => {
     if (!isAdmin || !dbArticlesLoaded || autoSeededRef.current) return;
-    const alreadySyncedV4 = (() => {
-      try {
-        return localStorage.getItem('mmn_catalog_v4_synced') === '1';
-      } catch {
-        return false;
-      }
-    })();
-    if (
-      dbArticles.length === 0 ||
-      (dbArticles.length < DEFAULT_ARTICLES.length && !alreadySyncedV4) ||
-      !alreadySyncedV4
-    ) {
+
+    if (dbArticles.length === 0) {
       autoSeededRef.current = true;
       void seedCatalogToFirestore()
         .then(() => {
           try {
-            localStorage.setItem('mmn_catalog_v4_synced', '1');
+            localStorage.setItem('mmn_catalog_v5_synced', '1');
           } catch {
             // Ignore storage errors
           }
@@ -419,8 +412,26 @@ export default function App() {
         .catch(() => {
           autoSeededRef.current = false;
         });
+      return;
     }
-  }, [isAdmin, dbArticlesLoaded, dbArticles.length]);
+
+    const dbIds = new Set(dbArticles.map((a) => a.id));
+    const hasMissingSeed = DEFAULT_ARTICLES.some((d) => !dbIds.has(d.id));
+    if (!hasMissingSeed) return;
+
+    autoSeededRef.current = true;
+    void syncMissingSeedArticlesToFirestore(dbIds)
+      .then(() => {
+        try {
+          localStorage.setItem('mmn_catalog_v5_synced', '1');
+        } catch {
+          // Ignore storage errors
+        }
+      })
+      .catch(() => {
+        autoSeededRef.current = false;
+      });
+  }, [isAdmin, dbArticlesLoaded, dbArticles]);
 
   // Optional CORS-compatible RSS wire (gracefully disabled unless VITE_RSS_FEED_URL is set)
   useEffect(() => {
