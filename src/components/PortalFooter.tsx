@@ -1,4 +1,4 @@
-import { ShieldCheck } from 'lucide-react';
+import { ExternalLink, ShieldCheck } from 'lucide-react';
 import { CG_DISTRICTS } from '../data/seedCatalog';
 import type { SiteSettings } from '../types/cms';
 import { MediaMintLogo } from './MediaMintLogo';
@@ -12,25 +12,30 @@ export type InfoPageType =
   | 'disclaimer'
   | 'terms'
   | 'editorial'
+  | 'fact-check'
   | 'corrections'
+  | 'ownership'
   | 'grievance';
 
 interface PortalFooterProps {
   settings: SiteSettings;
   onNavigateHome: () => void;
   onSelectCategory: (slug: string, sub?: string) => void;
-  onOpenAdmin: () => void;
+  onOpenAdmin?: () => void;
   onOpenCitizen: () => void;
   onOpenInfoPage: (page: InfoPageType) => void;
+  onOpenRashifal?: () => void;
+  onOpenConsentSettings?: () => void;
 }
 
 export function PortalFooter({
   settings,
   onNavigateHome,
   onSelectCategory,
-  onOpenAdmin,
   onOpenCitizen,
   onOpenInfoPage,
+  onOpenRashifal,
+  onOpenConsentSettings,
 }: PortalFooterProps) {
   return (
     <footer className="w-full overflow-x-clip bg-[#0D1B3E] text-slate-300 mt-10 pb-16 md:pb-0">
@@ -46,7 +51,8 @@ export function PortalFooter({
             MediaMintNews छत्तीसगढ़, देश और दुनिया की निष्पक्ष, तेज़ और प्रमाणिक हिंदी पत्रकारिता के लिए समर्पित डिजिटल न्यूज़ पोर्टल है।
           </p>
           <p className="text-[12.5px] text-slate-400 mt-3 break-words">
-            संपर्क: {settings.contactEmail} · {settings.contactPhone}
+            संपर्क: {settings.contactEmail}
+            {settings.contactPhone?.trim() ? ` · ${settings.contactPhone.trim()}` : ''}
           </p>
           <div className="mt-4">
             <PWAInstallButton variant="footer" />
@@ -81,6 +87,15 @@ export function PortalFooter({
                 {label}
               </button>
             ))}
+            {onOpenRashifal && (
+              <button
+                type="button"
+                onClick={onOpenRashifal}
+                className="text-left font-bold text-amber-300 hover:text-white transition-colors col-span-2 mt-1"
+              >
+                ★ आज का दैनिक राशिफल (/rashifal)
+              </button>
+            )}
           </div>
         </div>
 
@@ -126,7 +141,21 @@ export function PortalFooter({
               onClick={() => onOpenInfoPage('editorial')}
               className="text-left hover:text-white"
             >
-              संपादकीय एवं फैक्ट-चेक नीति
+              संपादकीय नीति (Editorial Policy)
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('fact-check')}
+              className="text-left hover:text-white"
+            >
+              फैक्ट-चेक नीति (Fact Checking Policy)
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInfoPage('ownership')}
+              className="text-left hover:text-white"
+            >
+              स्वामित्व एवं प्रकाशक (Ownership & Publisher)
             </button>
             <button
               type="button"
@@ -147,14 +176,14 @@ export function PortalFooter({
               onClick={() => onOpenInfoPage('terms')}
               className="text-left hover:text-white"
             >
-              नियम एवं शर्तें (Terms of Use)
+              नियम एवं शर्तें (Terms & Conditions)
             </button>
             <button
               type="button"
               onClick={() => onOpenInfoPage('corrections')}
               className="text-left hover:text-white"
             >
-              सुधार नीति (Corrections Policy)
+              सुधार नीति (Correction Policy)
             </button>
             <button
               type="button"
@@ -177,14 +206,16 @@ export function PortalFooter({
             >
               नागरिक पत्रकारिता (खबर भेजें)
             </button>
-            <button
-              type="button"
-              onClick={onOpenAdmin}
+            <a
+              href="/admin"
+              target="_blank"
+              rel="noopener noreferrer"
               className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white font-bold w-fit transition-colors"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>Admin CMS (/admin/login)</span>
-            </button>
+              <span>Open Admin Panel (/admin)</span>
+              <ExternalLink className="w-3.5 h-3.5 opacity-85" />
+            </a>
           </div>
         </div>
       </div>
@@ -256,6 +287,15 @@ export function PortalFooter({
             >
               Contact Us
             </button>
+            {onOpenConsentSettings && (
+              <button
+                type="button"
+                onClick={onOpenConsentSettings}
+                className="hover:text-white transition-colors text-amber-300"
+              >
+                कुकी सेटिंग्स (Cookie Settings)
+              </button>
+            )}
           </div>
         </div>
       </div>

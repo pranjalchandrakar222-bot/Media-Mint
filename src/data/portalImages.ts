@@ -27,6 +27,10 @@ export const PORTAL_IMAGES = {
   lifestyleWellness: '/src/assets/images/lifestyle_winter_wellness_1795926260102.jpg',
   autoEv: '/src/assets/images/auto_ev_highway_1795926262081.jpg',
   autoSuvShowroom: '/src/assets/images/auto_suv_showroom_1795935563232.jpg',
+  congressCgPress: '/src/assets/images/congress_cg_party_press_1796050794095.jpg',
+  sansadPoliticalMedia: '/src/assets/images/sansad_political_media_1796050756686.jpg',
+  cgPeopleChaupal: '/src/assets/images/cg_people_gram_chaupal_1796050756316.jpg',
+  cgPeoplePublicLife: '/src/assets/images/cg_people_public_life_1796050759187.jpg',
 } as const;
 
 // Fixed baseline for initial catalog articles so newly uploaded live news always ranks newer

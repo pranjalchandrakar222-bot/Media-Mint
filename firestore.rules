@@ -33,7 +33,8 @@ service cloud.firestore {
 
     function isSuperAdmin() {
       return isVerifiedUser()
-        && request.auth.token.email == 'pranjalchandrakar222@gmail.com';
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'pranjalchandrakar222@gmail.com';
     }
 
     function isAdmin() {
@@ -50,8 +51,9 @@ service cloud.firestore {
           'socialImageUrl', 'videoUrl', 'videoDuration',
           'tags', 'references', 'status', 'isFeatured', 'isBreaking', 'isTrending',
           'isPinned', 'isEditorPick', 'isVideo', 'factCheckVerdict', 'views',
-          'readMinutes', 'seoTitle', 'seoDescription', 'focusKeyword',
-          'publishedAt', 'scheduledFor', 'createdAt', 'updatedAt'
+          'verifiedViews', 'readMinutes', 'seoTitle', 'seoDescription',
+          'focusKeyword', 'correctionNote', 'publishedAt', 'scheduledFor',
+          'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 5 && data.title.size() <= 240
@@ -67,7 +69,7 @@ service cloud.firestore {
         && (!('authorId' in data) || (data.authorId is string && data.authorId.size() <= 128))
         && (!('source' in data) || (data.source is string && data.source.size() <= 120))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500000))
-        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 120000))
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 160000))
         && (!('imageCaption' in data) || (data.imageCaption is string && data.imageCaption.size() <= 280))
         && (!('imageCredit' in data) || (data.imageCredit is string && data.imageCredit.size() <= 120))
         && (!('imageFocalPoint' in data) || (data.imageFocalPoint is string && data.imageFocalPoint.size() <= 40))
@@ -78,10 +80,12 @@ service cloud.firestore {
         && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 180))
         && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 320))
         && (!('focusKeyword' in data) || (data.focusKeyword is string && data.focusKeyword.size() <= 100))
+        && (!('correctionNote' in data) || (data.correctionNote is string && data.correctionNote.size() <= 400))
         && (!('scheduledFor' in data) || (data.scheduledFor is string && data.scheduledFor.size() <= 40))
         && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 40))
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40))
         && (!('views' in data) || (data.views is number && data.views >= 0))
+        && (!('verifiedViews' in data) || (data.verifiedViews is number && data.verifiedViews >= 0))
         && (!('readMinutes' in data) || (data.readMinutes is number && data.readMinutes >= 1 && data.readMinutes <= 60))
         && (!('isFeatured' in data) || data.isFeatured is bool)
         && (!('isBreaking' in data) || data.isBreaking is bool)
@@ -92,6 +96,31 @@ service cloud.firestore {
         && (!('content' in data) || (data.content is list && data.content.size() <= 60 && (data.content.size() == 0 || data.content[0] is string)))
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 12 && (data.tags.size() == 0 || data.tags[0] is string)))
         && (!('references' in data) || (data.references is list && data.references.size() <= 10 && (data.references.size() == 0 || data.references[0] is string)));
+    }
+
+    function isValidArticleViewIncrement() {
+      return existing().status == 'published'
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['verifiedViews'])
+        && incoming().verifiedViews is number
+        && incoming().verifiedViews == (
+          ('verifiedViews' in existing() && existing().verifiedViews is number)
+            ? existing().verifiedViews + 1
+            : 1
+        );
+    }
+
+    function isValidArticleViewEvent(data) {
+      return data.keys().hasAll(['id', 'articleId', 'articleSlug', 'category', 'dateKey', 'sessionHash', 'eventType', 'timestamp'])
+        && data.keys().hasOnly(['id', 'articleId', 'articleSlug', 'category', 'dateKey', 'sessionHash', 'eventType', 'timestamp'])
+        && isValidId(data.id)
+        && isValidId(data.articleId)
+        && data.articleSlug is string && data.articleSlug.size() >= 1 && data.articleSlug.size() <= 180
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
+        && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.sessionHash is string && data.sessionHash.size() >= 8 && data.sessionHash.size() <= 24 && data.sessionHash.matches('^[a-z0-9]+$')
+        && data.eventType == 'page_view'
+        && data.timestamp is string && data.timestamp.size() <= 40;
     }
 
     function isValidBreakingAlert(data) {
@@ -149,7 +178,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'slot', 'advertiser', 'headline', 'active'])
         && data.keys().hasOnly(['id', 'slot', 'advertiser', 'headline', 'subtext', 'targetUrl', 'imageUrl', 'active', 'impressions', 'clicks', 'startDate', 'endDate'])
         && isValidId(data.id)
-        && data.slot in ['header', 'homepage', 'sidebar', 'in-article', 'footer']
+        && data.slot in ['header', 'homepage', 'sidebar', 'in-article', 'below-article', 'footer']
         && data.advertiser is string && data.advertiser.size() <= 120
         && data.headline is string && data.headline.size() <= 160
         && data.active is bool
@@ -179,6 +208,35 @@ service cloud.firestore {
         && (!('format' in data) || (data.format is string && data.format.size() <= 20));
     }
 
+    function isValidBullionRates(b) {
+      return b is map
+        && b.keys().hasOnly(['city', 'gold24k', 'gold22k', 'gold18k', 'silver1kg', 'changeNote', 'sourceNote', 'updatedAt'])
+        && (!('city' in b) || (b.city is string && b.city.size() <= 60))
+        && (!('gold24k' in b) || (b.gold24k is number && b.gold24k >= 0 && b.gold24k <= 500000))
+        && (!('gold22k' in b) || (b.gold22k is number && b.gold22k >= 0 && b.gold22k <= 500000))
+        && (!('gold18k' in b) || (b.gold18k is number && b.gold18k >= 0 && b.gold18k <= 500000))
+        && (!('silver1kg' in b) || (b.silver1kg is number && b.silver1kg >= 0 && b.silver1kg <= 1000000))
+        && (!('changeNote' in b) || (b.changeNote is string && b.changeNote.size() <= 160))
+        && (!('sourceNote' in b) || (b.sourceNote is string && b.sourceNote.size() <= 120))
+        && (!('updatedAt' in b) || (b.updatedAt is string && b.updatedAt.size() <= 40));
+    }
+
+    function isValidLiveCricket(c) {
+      return c is map
+        && c.keys().hasOnly(['active', 'isLive', 'series', 'matchTitle', 'venue', 'team1', 'score1', 'team2', 'score2', 'statusText', 'updatedAt'])
+        && (!('active' in c) || c.active is bool)
+        && (!('isLive' in c) || c.isLive is bool)
+        && (!('series' in c) || (c.series is string && c.series.size() <= 100))
+        && (!('matchTitle' in c) || (c.matchTitle is string && c.matchTitle.size() <= 140))
+        && (!('venue' in c) || (c.venue is string && c.venue.size() <= 100))
+        && (!('team1' in c) || (c.team1 is string && c.team1.size() <= 50))
+        && (!('score1' in c) || (c.score1 is string && c.score1.size() <= 50))
+        && (!('team2' in c) || (c.team2 is string && c.team2.size() <= 50))
+        && (!('score2' in c) || (c.score2 is string && c.score2.size() <= 50))
+        && (!('statusText' in c) || (c.statusText is string && c.statusText.size() <= 180))
+        && (!('updatedAt' in c) || (c.updatedAt is string && c.updatedAt.size() <= 40));
+    }
+
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['siteName', 'tagline', 'breakingEnabled', 'sectionOrder'])
         && data.keys().hasOnly([
@@ -186,7 +244,9 @@ service cloud.firestore {
           'tickerSpeed', 'tickerColor', 'maintenanceMode', 'sectionOrder',
           'hiddenSections', 'contactEmail', 'contactPhone',
           'officeAddress', 'editorName', 'grievanceOfficer', 'grievanceEmail',
-          'gaMeasurementId', 'gscVerificationCode'
+          'gaMeasurementId', 'gscVerificationCode',
+          'adsensePublisherId', 'adsenseEnabled',
+          'bullionRates', 'liveCricket'
         ])
         && data.siteName is string && data.siteName.size() <= 80
         && data.tagline is string && data.tagline.size() <= 160
@@ -204,7 +264,11 @@ service cloud.firestore {
         && (!('grievanceOfficer' in data) || (data.grievanceOfficer is string && data.grievanceOfficer.size() <= 100))
         && (!('grievanceEmail' in data) || (data.grievanceEmail is string && data.grievanceEmail.size() <= 120))
         && (!('gaMeasurementId' in data) || (data.gaMeasurementId is string && data.gaMeasurementId.size() <= 40))
-        && (!('gscVerificationCode' in data) || (data.gscVerificationCode is string && data.gscVerificationCode.size() <= 120));
+        && (!('gscVerificationCode' in data) || (data.gscVerificationCode is string && data.gscVerificationCode.size() <= 120))
+        && (!('adsensePublisherId' in data) || (data.adsensePublisherId is string && data.adsensePublisherId.size() <= 40))
+        && (!('adsenseEnabled' in data) || data.adsenseEnabled is bool)
+        && (!('bullionRates' in data) || isValidBullionRates(data.bullionRates))
+        && (!('liveCricket' in data) || isValidLiveCricket(data.liveCricket));
     }
 
     function isValidCitizenSubmission(data) {
@@ -259,13 +323,40 @@ service cloud.firestore {
         && (!('target' in data) || (data.target is string && data.target.size() <= 200));
     }
 
+    function isValidNewsletterSubscriber(data) {
+      return data.keys().hasAll(['id', 'email', 'status', 'consentAccepted', 'createdAt'])
+        && data.keys().hasOnly(['id', 'email', 'status', 'consentAccepted', 'source', 'createdAt'])
+        && isValidId(data.id)
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.status in ['active', 'unsubscribed']
+        && data.consentAccepted is bool
+        && data.createdAt is string && data.createdAt.size() <= 40
+        && (!('source' in data) || (data.source is string && data.source.size() <= 40));
+    }
+
     // 4. Collection Rules
     match /articles/{articleId} {
       allow get: if isValidId(articleId) && (resource.data.status == 'published' || isAdmin());
       allow list: if resource.data.status == 'published' || isAdmin();
       allow create: if isAdmin() && isValidId(articleId) && isValidArticle(incoming()) && incoming().id == articleId;
-      allow update: if isAdmin() && isValidId(articleId) && isValidArticle(incoming()) && incoming().id == existing().id;
+      allow update: if isValidId(articleId) && isValidArticle(incoming()) && (
+        (isAdmin() && incoming().id == existing().id) ||
+        isValidArticleViewIncrement()
+      );
       allow delete: if isAdmin() && isValidId(articleId);
+    }
+
+    match /articleViewEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId)
+        && isValidArticleViewEvent(incoming())
+        && incoming().id == eventId
+        && eventId == incoming().articleId + '_' + incoming().dateKey + '_' + incoming().sessionHash
+        && exists(/databases/$(database)/documents/articles/$(incoming().articleId))
+        && get(/databases/$(database)/documents/articles/$(incoming().articleId)).data.status == 'published';
+      allow update, delete: if false;
     }
 
     match /breakingAlerts/{alertId} {
@@ -300,7 +391,7 @@ service cloud.firestore {
         && isValidComment(incoming())
         && incoming().id == commentId
         && incoming().authorUid == request.auth.uid
-        && incoming().status == 'approved';
+        && (incoming().status == 'pending' || isAdmin());
       allow update: if isValidComment(incoming()) && isValidId(commentId) && (
         isAdmin() ||
         (isVerifiedUser()
@@ -322,8 +413,8 @@ service cloud.firestore {
     }
 
     match /media/{mediaId} {
-      allow get: if isValidId(mediaId);
-      allow list: if true;
+      allow get: if isValidId(mediaId) && isAdmin();
+      allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(mediaId) && isValidMediaItem(incoming()) && incoming().id == mediaId;
       allow update: if isAdmin() && isValidId(mediaId) && isValidMediaItem(incoming()) && incoming().id == existing().id;
       allow delete: if isAdmin() && isValidId(mediaId);
@@ -382,6 +473,18 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(logId) && isValidActivityLog(incoming()) && incoming().id == logId && incoming().actorUid == request.auth.uid;
       allow update, delete: if false;
+    }
+
+    match /newsletterSubscribers/{subscriberId} {
+      allow get: if isValidId(subscriberId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(subscriberId)
+        && isValidNewsletterSubscriber(incoming())
+        && incoming().id == subscriberId
+        && incoming().status == 'active'
+        && incoming().consentAccepted == true;
+      allow update: if isAdmin() && isValidId(subscriberId) && isValidNewsletterSubscriber(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(subscriberId);
     }
 
     // Startup connection validation probe

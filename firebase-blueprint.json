@@ -18,7 +18,7 @@
         "authorId": { "type": "string", "maxLength": 128 },
         "source": { "type": "string", "maxLength": 120 },
         "imageUrl": { "type": "string", "maxLength": 500000 },
-        "thumbnailUrl": { "type": "string", "maxLength": 120000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 160000 },
         "imageCaption": { "type": "string", "maxLength": 280 },
         "imageCredit": { "type": "string", "maxLength": 120 },
         "imageFocalPoint": { "type": "string", "maxLength": 40 },
@@ -36,10 +36,12 @@
         "isVideo": { "type": "boolean" },
         "factCheckVerdict": { "type": "string", "maxLength": 60 },
         "views": { "type": "number" },
+        "verifiedViews": { "type": "number" },
         "readMinutes": { "type": "number" },
         "seoTitle": { "type": "string", "maxLength": 180 },
         "seoDescription": { "type": "string", "maxLength": 320 },
         "focusKeyword": { "type": "string", "maxLength": 100 },
+        "correctionNote": { "type": "string", "maxLength": 400 },
         "publishedAt": { "type": "string", "format": "date-time" },
         "scheduledFor": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -116,7 +118,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "slot": { "type": "string", "enum": ["header", "homepage", "sidebar", "in-article", "footer"] },
+        "slot": { "type": "string", "enum": ["header", "homepage", "sidebar", "in-article", "below-article", "footer"] },
         "advertiser": { "type": "string", "maxLength": 120 },
         "headline": { "type": "string", "maxLength": 160 },
         "subtext": { "type": "string", "maxLength": 240 },
@@ -171,7 +173,11 @@
         "grievanceOfficer": { "type": "string", "maxLength": 100 },
         "grievanceEmail": { "type": "string", "maxLength": 120 },
         "gaMeasurementId": { "type": "string", "maxLength": 40 },
-        "gscVerificationCode": { "type": "string", "maxLength": 120 }
+        "gscVerificationCode": { "type": "string", "maxLength": 120 },
+        "adsensePublisherId": { "type": "string", "maxLength": 40 },
+        "adsenseEnabled": { "type": "boolean" },
+        "bullionRates": { "type": "object", "description": "Optional publisher-updated Gold & Silver rates for Chhattisgarh/India desk" },
+        "liveCricket": { "type": "object", "description": "Optional publisher-pinned live cricket match scoreboard" }
       },
       "required": ["siteName", "tagline", "breakingEnabled", "sectionOrder"]
     },
@@ -241,6 +247,36 @@
         "timestamp": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "actorUid", "action", "timestamp"]
+    },
+    "NewsletterSubscriber": {
+      "title": "Newsletter Subscriber",
+      "description": "Publicly submitted newsletter subscription stored securely for admin management.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["active", "unsubscribed"] },
+        "consentAccepted": { "type": "boolean" },
+        "source": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "status", "consentAccepted", "createdAt"]
+    },
+    "ArticleViewEvent": {
+      "title": "Verified Article Page View Event",
+      "description": "Deduplicated non-PII public article view event used for Admin analytics (no IP or personal data).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "articleId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "articleSlug": { "type": "string", "maxLength": 180 },
+        "category": { "type": "string", "maxLength": 64 },
+        "dateKey": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "sessionHash": { "type": "string", "minLength": 8, "maxLength": 24, "pattern": "^[a-z0-9]+$" },
+        "eventType": { "type": "string", "enum": ["page_view"] },
+        "timestamp": { "type": "string", "format": "date-time", "maxLength": 40 }
+      },
+      "required": ["id", "articleId", "articleSlug", "category", "dateKey", "sessionHash", "eventType", "timestamp"]
     }
   },
   "firestore": {
@@ -270,7 +306,7 @@
     },
     "/media/{mediaId}": {
       "schema": { "$ref": "#/entities/MediaItem" },
-      "description": "CMS media library assets"
+      "description": "Admin-only CMS media library assets"
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/SiteSettings" },
@@ -291,6 +327,14 @@
     "/activityLogs/{logId}": {
       "schema": { "$ref": "#/entities/ActivityLog" },
       "description": "CMS admin audit trail"
+    },
+    "/newsletterSubscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Public newsletter subscriber registry (write-only create for visitors, admin-only reads/management)"
+    },
+    "/articleViewEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ArticleViewEvent" },
+      "description": "Immutable create-only deduplicated non-PII article page view events (admin-only read)"
     }
   }
 }

@@ -387,7 +387,6 @@ export function ReaderProfileModal({
   onGoogleLogin,
   onLogout,
   onOpenBookmarks,
-  onOpenAdmin,
 }: {
   open: boolean;
   currentUser: FirebaseUser | null;
@@ -398,7 +397,7 @@ export function ReaderProfileModal({
   onGoogleLogin: () => Promise<void>;
   onLogout: () => Promise<void>;
   onOpenBookmarks: () => void;
-  onOpenAdmin: () => void;
+  onOpenAdmin?: () => void;
 }) {
   if (!open) return null;
 
@@ -432,16 +431,15 @@ export function ReaderProfileModal({
               >
                 Google से साइन-इन करें
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenAdmin();
-                }}
-                className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-[13px] font-bold text-[#0D1B3E] dark:text-white"
+              <a
+                href="/admin"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onClose}
+                className="block w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-[13px] font-bold text-[#0D1B3E] dark:text-white text-center hover:bg-slate-50 dark:hover:bg-slate-800"
               >
-                एडमिन पैनल लॉगिन (/admin/login)
-              </button>
+                Open Admin Panel (नए टैब में /admin)
+              </a>
             </div>
           ) : (
             <div className="space-y-4">
@@ -487,17 +485,16 @@ export function ReaderProfileModal({
               </div>
 
               {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenAdmin();
-                  }}
+                <a
+                  href="/admin"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={onClose}
                   className="w-full py-2.5 rounded-xl bg-[#0D1B3E] hover:bg-[#1E3A8A] text-white font-bold text-[13.5px] inline-flex items-center justify-center gap-2"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  <span>MediaMintNews Admin CMS खोलें</span>
-                </button>
+                  <span>MediaMintNews Admin CMS (नया टैब)</span>
+                </a>
               )}
 
               <button

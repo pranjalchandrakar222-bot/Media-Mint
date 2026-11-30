@@ -4,9 +4,11 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import {
   CANONICAL_ORIGIN,
+  fetchActiveFirestoreReporters,
   fetchEnabledFirestoreCategories,
   fetchPublishedFirestoreArticles,
   generateSitemap,
+  getCanonicalArticleSlug,
   loadSeedCatalog,
   readFirestorePublishedSnapshot,
   writeFirestorePublishedSnapshot,
@@ -19,11 +21,13 @@ const TARGET_MAX_OG_BYTES = 195_000; // Strict <= 195 KB ceiling for fast WhatsA
 const TRUST_PAGES = [
   { slug: 'about', title: 'हमारे बारे में (About Us)', desc: 'MediaMintNews हिंदी डिजिटल न्यूज़ पोर्टल, संपादकीय टीम और मिशन के बारे में जानकारी।' },
   { slug: 'contact', title: 'संपर्क करें (Contact Us)', desc: 'MediaMintNews संपादकीय डेस्क से समाचार सुझाव, प्रेस विज्ञप्ति और विज्ञापन के लिए संपर्क करें।' },
-  { slug: 'privacy-policy', title: 'गोपनीयता नीति (Privacy Policy)', desc: 'MediaMintNews की गोपनीयता नीति, कुकीज़ और पाठक डेटा सुरक्षा विवरण।' },
+  { slug: 'privacy-policy', title: 'गोपनीयता नीति (Privacy Policy)', desc: 'MediaMintNews की गोपनीयता नीति, कुकीज़, सहमति प्रबंधन और पाठक डेटा सुरक्षा विवरण।' },
   { slug: 'terms', title: 'नियम एवं शर्तें (Terms & Conditions)', desc: 'MediaMintNews वेबसाइट के उपयोग की शर्तें और कॉपीराइट नीति।' },
   { slug: 'disclaimer', title: 'अस्वीकरण (Disclaimer)', desc: 'MediaMintNews पर प्रकाशित समाचार, विश्लेषण और सूचनाओं के लिए अस्वीकरण।' },
   { slug: 'editorial-policy', title: 'संपादकीय नीति (Editorial Policy)', desc: 'MediaMintNews के स्वतंत्र, निष्पक्ष और तथ्य-आधारित पत्रकारिता सिद्धांत।' },
+  { slug: 'fact-check-policy', title: 'फैक्ट-चेक नीति (Fact-Checking Policy)', desc: 'MediaMintNews की बहु-स्तरीय तथ्य-जांच प्रक्रिया, प्राथमिक स्रोत सत्यापन और रेटिंग मानक।' },
   { slug: 'corrections-policy', title: 'सुधार नीति (Corrections Policy)', desc: 'MediaMintNews पर प्रकाशित समाचारों में तथ्यात्मक त्रुटियों के त्वरित सुधार की प्रक्रिया।' },
+  { slug: 'ownership-publisher', title: 'स्वामित्व एवं प्रकाशक जानकारी (Ownership & Publisher Information)', desc: 'MediaMintNews के प्रकाशक, संपादकीय नेतृत्व, राजस्व पारदर्शिता और संपर्क विवरण।' },
   { slug: 'grievance', title: 'शिकायत निवारण (Grievance Redressal)', desc: 'MediaMintNews पर सामग्री संबंधी शिकायत निवारण हेतु आधिकारिक संपर्क विवरण।' },
   { slug: 'advertise', title: 'विज्ञापन दें (Advertise With Us)', desc: 'MediaMintNews पर विज्ञापन और ब्रांड साझेदारी के विकल्प।' },
 ];
@@ -309,6 +313,9 @@ function buildRouteHtml(baseHtml, meta) {
     modifiedTime,
     section,
     noIndex = false,
+    robotsOverride,
+    extraHeadTags = [],
+    prerenderedBodyHtml = '',
     jsonLdObjects = [],
   } = meta;
 
@@ -319,15 +326,16 @@ function buildRouteHtml(baseHtml, meta) {
   const safeImgUrl = escapeHtml(ogImage.url);
   const safeImgType = escapeHtml(ogImage.mimeType);
   const safeImgAlt = escapeHtml(ogImageAlt || ogTitle || title);
-  const robotsValue = noIndex
-    ? 'noindex, nofollow'
-    : 'index, follow, max-image-preview:large';
+  const robotsValue =
+    robotsOverride ||
+    (noIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large');
 
   const metaHeadBlock = [
     `<title>${safeTitle}</title>`,
     `    <meta name="description" content="${safeDesc}" />`,
     `    <meta name="robots" content="${robotsValue}" />`,
     `    <link rel="canonical" href="${safeCanonical}" />`,
+    ...extraHeadTags.map((tag) => `    ${tag}`),
     `    <link rel="image_src" href="${safeImgUrl}" />`,
     `    <meta property="og:site_name" content="${SITE_NAME}" />`,
     `    <meta property="og:type" content="${escapeHtml(ogType)}" />`,
@@ -388,6 +396,14 @@ function buildRouteHtml(baseHtml, meta) {
     html = html.replace(/<\/head>/i, `${jsonLdBlock}\n  </head>`);
   }
 
+  // Inject visible semantic HTML fallback inside #root for prerendered subpages (React replaces it seamlessly on mount)
+  if (prerenderedBodyHtml) {
+    html = html.replace(
+      /<div id="root"><\/div>/i,
+      `<div id="root">${prerenderedBodyHtml}</div>`
+    );
+  }
+
   return html;
 }
 
@@ -404,17 +420,20 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   const publicOgDir = path.join(rootDir, 'public', 'og-images');
   const newsDir = path.join(distDir, 'news');
   const categoryDir = path.join(distDir, 'category');
+  const authorDir = path.join(distDir, 'author');
   const adminDir = path.join(distDir, 'admin');
   fs.mkdirSync(ogImagesDir, { recursive: true });
   fs.mkdirSync(newsDir, { recursive: true });
   fs.mkdirSync(categoryDir, { recursive: true });
+  fs.mkdirSync(authorDir, { recursive: true });
   fs.mkdirSync(adminDir, { recursive: true });
 
-  // Fetch live published articles & enabled categories from Firestore (single source of truth when reachable).
+  // Fetch live published articles, enabled categories & active reporters from Firestore (single source of truth when reachable).
   // If Firestore Spark daily read quota hits 429 or build is offline, merge last Firestore snapshot + seedCatalog.
-  const [fsArtRes, fsCatRes] = await Promise.all([
+  const [fsArtRes, fsCatRes, fsRepRes] = await Promise.all([
     fetchPublishedFirestoreArticles(rootDir),
     fetchEnabledFirestoreCategories(rootDir),
+    fetchActiveFirestoreReporters(rootDir),
   ]);
 
   if (fsArtRes.quotaExceeded) {
@@ -442,7 +461,15 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     const liveIds = new Set(fsArtRes.articles.map((a) => a.id));
     rawArticles = [
       ...fsArtRes.articles,
-      ...seedPublished.filter((s) => s.id.startsWith('fresh-4h-') && !liveIds.has(s.id)),
+      ...seedPublished.filter(
+        (s) =>
+          !liveIds.has(s.id) &&
+          (s.id === 'cg-mahasamund-javed-chauhan-district-congress-general-secretary' ||
+            s.id.startsWith('fresh-4h-') ||
+            s.id.startsWith('nov30-') ||
+            s.id.startsWith('nov30p2-') ||
+            s.id.startsWith('dprcg-nov30-'))
+      ),
     ];
   } else {
     const snapshotArticles = readFirestorePublishedSnapshot(rootDir);
@@ -459,6 +486,11 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     fsCatRes.ok && fsCatRes.categories.length > 0
       ? fsCatRes.categories
       : (await getSeed()).categories.filter((c) => c && c.enabled !== false);
+
+  const reporters =
+    fsRepRes.ok && fsRepRes.reporters.length > 0
+      ? fsRepRes.reporters
+      : (await getSeed()).reporters.filter((r) => r && r.active !== false);
 
   const publishedArticles = [...rawArticles]
     .filter((a) => a && a.id && a.status === 'published' && a.deleted !== true)
@@ -478,13 +510,18 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     height: '630',
   };
 
-  // 1. Pre-render every published article at dist/news/{id}.html
+  // 1. Pre-render every published article at canonical dist/news/{slug}.html (+ legacy ID redirect shell when id !== slug)
   let articleCount = 0;
+  let legacyRedirectCount = 0;
+  const canonicalSlugsWritten = new Set();
+  const legacyRedirectsToWrite = [];
+
   for (const article of publishedArticles) {
     const safeId = String(article.id).trim();
-    if (!safeId || safeId.includes('/') || safeId.includes('..')) continue;
+    const canonicalSlug = getCanonicalArticleSlug(article);
+    if (!canonicalSlug || canonicalSlug.includes('/') || canonicalSlug.includes('..')) continue;
 
-    const canonicalUrl = `${CANONICAL_ORIGIN}/news/${encodeURIComponent(safeId)}`;
+    const canonicalUrl = `${CANONICAL_ORIGIN}/news/${encodeURIComponent(canonicalSlug)}`;
     const rawTitle = (article.seoTitle || article.title || '').trim();
     const title = rawTitle.toLowerCase().includes(SITE_NAME.toLowerCase())
       ? rawTitle
@@ -541,6 +578,9 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       author: {
         '@type': 'Person',
         name: authorName,
+        ...(article.authorId
+          ? { url: `${CANONICAL_ORIGIN}/author/${encodeURIComponent(article.authorId)}` }
+          : {}),
       },
       publisher: {
         '@type': 'NewsMediaOrganization',
@@ -565,6 +605,21 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ],
     };
 
+    const prerenderedBodyHtml = [
+      `<main style="max-width:820px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;">`,
+      `<header><a href="/">MediaMintNews</a> · <a href="${escapeHtml(categoryUrl)}">${escapeHtml(section)}</a></header>`,
+      `<article>`,
+      `<h1>${escapeHtml(article.title)}</h1>`,
+      article.subheadline ? `<p>${escapeHtml(article.subheadline)}</p>` : '',
+      `<p><small>${escapeHtml(authorName)} · ${escapeHtml(article.location || 'छत्तीसगढ़')} · ${escapeHtml(datePublished)}</small></p>`,
+      ...paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`),
+      `</article>`,
+      `<footer style="margin-top:32px;font-size:13px;"><a href="/about">About</a> · <a href="/contact">Contact</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/editorial-policy">Editorial Policy</a> · <a href="/fact-check-policy">Fact-Check Policy</a></footer>`,
+      `</main>`,
+    ]
+      .filter(Boolean)
+      .join('');
+
     const html = buildRouteHtml(baseHtml, {
       title,
       ogTitle: article.title,
@@ -576,11 +631,51 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       publishedTime: datePublished,
       modifiedTime: dateModified,
       section,
+      prerenderedBodyHtml,
       jsonLdObjects: [newsArticleLd, breadcrumbLd],
     });
 
-    fs.writeFileSync(path.join(newsDir, `${safeId}.html`), html, 'utf8');
+    fs.writeFileSync(path.join(newsDir, `${canonicalSlug}.html`), html, 'utf8');
+    canonicalSlugsWritten.add(canonicalSlug);
     articleCount += 1;
+
+    if (
+      safeId &&
+      safeId !== canonicalSlug &&
+      !safeId.includes('/') &&
+      !safeId.includes('..')
+    ) {
+      legacyRedirectsToWrite.push({
+        safeId,
+        canonicalSlug,
+        canonicalUrl,
+        title,
+        articleTitle: article.title,
+        description,
+        ogImage,
+      });
+    }
+  }
+
+  for (const item of legacyRedirectsToWrite) {
+    if (canonicalSlugsWritten.has(item.safeId)) continue;
+    const redirectHtml = buildRouteHtml(baseHtml, {
+      title: item.title,
+      ogTitle: item.articleTitle,
+      description: item.description,
+      canonicalUrl: item.canonicalUrl,
+      ogType: 'article',
+      ogImage: item.ogImage,
+      ogImageAlt: item.articleTitle,
+      robotsOverride: 'noindex, follow',
+      extraHeadTags: [
+        `<meta http-equiv="refresh" content="0;url=/news/${encodeURIComponent(item.canonicalSlug)}" />`,
+      ],
+      prerenderedBodyHtml: `<main style="max-width:720px;margin:40px auto;padding:20px;font-family:sans-serif;"><h1>${escapeHtml(item.articleTitle)}</h1><p><a href="/news/${escapeHtml(encodeURIComponent(item.canonicalSlug))}">पूरा समाचार पढ़ें</a></p></main>`,
+      jsonLdObjects: [],
+    });
+    fs.writeFileSync(path.join(newsDir, `${item.safeId}.html`), redirectHtml, 'utf8');
+    legacyRedirectCount += 1;
   }
 
   // Persist public-only Firestore snapshot when live fetch succeeded so future builds stay resilient
@@ -658,10 +753,40 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     fs.writeFileSync(path.join(distDir, 'video.html'), videoHtml, 'utf8');
   }
 
-  // 4. Pre-render public institutional / trust pages at dist/{slug}.html
+  // 3b. Pre-render public /rashifal daily horoscope page at dist/rashifal.html
+  {
+    const rashifalUrl = `${CANONICAL_ORIGIN}/rashifal`;
+    const rashifalTitle = `आज का दैनिक राशिफल (मेष से मीन) | ${SITE_NAME}`;
+    const rashifalDesc = `${SITE_NAME} पर मेष से मीन तक सभी 12 राशियों का आज का दैनिक राशिफल — करियर, आर्थिक स्थिति, परिवार, स्वास्थ्य, शुभ रंग, शुभ अंक और उपाय पढ़ें।`;
+    const rashifalBodyHtml = `<main style="max-width:860px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;"><header><a href="/">MediaMintNews</a></header><h1>${escapeHtml(rashifalTitle)}</h1><p>${escapeHtml(rashifalDesc)}</p><p>राशियाँ: मेष, वृषभ, मिथुन, कर्क, सिंह, कन्या, तुला, वृश्चिक, धनु, मकर, कुंभ, मीन। प्रतिदिन भारतीय समयानुसार (IST) स्वतः अपडेट।</p></main>`;
+
+    const rashifalHtml = buildRouteHtml(baseHtml, {
+      title: rashifalTitle,
+      description: rashifalDesc,
+      canonicalUrl: rashifalUrl,
+      ogType: 'website',
+      ogImage: defaultOgObj,
+      ogImageAlt: rashifalTitle,
+      prerenderedBodyHtml: rashifalBodyHtml,
+      jsonLdObjects: [
+        {
+          '@context': 'https://schema.org',
+          '@type': 'WebPage',
+          name: rashifalTitle,
+          description: rashifalDesc,
+          url: rashifalUrl,
+          inLanguage: 'hi-IN',
+        },
+      ],
+    });
+    fs.writeFileSync(path.join(distDir, 'rashifal.html'), rashifalHtml, 'utf8');
+  }
+
+  // 4. Pre-render public institutional / trust pages at dist/{slug}.html with visible semantic HTML
   for (const tp of TRUST_PAGES) {
     const canonicalUrl = `${CANONICAL_ORIGIN}/${tp.slug}`;
     const title = `${tp.title} | ${SITE_NAME}`;
+    const trustBodyHtml = `<main style="max-width:820px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;"><header><a href="/">MediaMintNews</a></header><h1>${escapeHtml(tp.title)}</h1><p>${escapeHtml(tp.desc)}</p><p>MediaMintNews — स्वतंत्र, निष्पक्ष और तथ्य-आधारित हिंदी डिजिटल न्यूज़ पोर्टल (छत्तीसगढ़ एवं भारत)।</p><nav><a href="/about">About Us</a> · <a href="/contact">Contact Us</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/terms">Terms</a> · <a href="/disclaimer">Disclaimer</a> · <a href="/editorial-policy">Editorial Policy</a> · <a href="/fact-check-policy">Fact-Check Policy</a> · <a href="/corrections-policy">Corrections Policy</a> · <a href="/ownership-publisher">Ownership &amp; Publisher</a></nav></main>`;
     const html = buildRouteHtml(baseHtml, {
       title,
       description: tp.desc,
@@ -669,6 +794,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ogType: 'website',
       ogImage: defaultOgObj,
       ogImageAlt: title,
+      prerenderedBodyHtml: trustBodyHtml,
       jsonLdObjects: [
         {
           '@context': 'https://schema.org',
@@ -681,6 +807,47 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ],
     });
     fs.writeFileSync(path.join(distDir, `${tp.slug}.html`), html, 'utf8');
+  }
+
+  // 4b. Pre-render verified author/reporter profile pages at dist/author/{id}.html
+  let authorCount = 0;
+  for (const rep of reporters) {
+    const repId = String(rep.id || '').trim();
+    if (!repId || repId.includes('/') || repId.includes('..')) continue;
+    const canonicalUrl = `${CANONICAL_ORIGIN}/author/${encodeURIComponent(repId)}`;
+    const title = `${rep.name} (${rep.designation || 'पत्रकार'}) | ${SITE_NAME}`;
+    const description =
+      rep.bio ||
+      `${SITE_NAME} के सत्यापित पत्रकार ${rep.name} (${rep.location || 'छत्तीसगढ़'}) की नवीनतम समाचार रिपोर्ट्स पढ़ें।`;
+    const personProfileLd = {
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      url: canonicalUrl,
+      name: title,
+      mainEntity: {
+        '@type': 'Person',
+        name: rep.name,
+        jobTitle: rep.designation || 'संवाददाता',
+        description,
+        url: canonicalUrl,
+        worksFor: {
+          '@type': 'NewsMediaOrganization',
+          name: SITE_NAME,
+          url: `${CANONICAL_ORIGIN}/`,
+        },
+      },
+    };
+    const html = buildRouteHtml(baseHtml, {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultOgObj,
+      ogImageAlt: title,
+      jsonLdObjects: [personProfileLd],
+    });
+    fs.writeFileSync(path.join(authorDir, `${repId}.html`), html, 'utf8');
+    authorCount += 1;
   }
 
   // 5. Pre-render non-indexable admin & utility shells so crawlers NEVER see homepage canonical or index,follow on /admin, /search, /bookmarks
@@ -706,21 +873,22 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
 
   // Note: dist/index.html is intentionally NEVER modified or overwritten — it remains the pristine Vite React SPA HTML!
 
-  // 6. Generate valid XML sitemap into both public/sitemap.xml and dist/sitemap.xml
+  // 6. Generate valid XML sitemap & Google News sitemap into both public/ and dist/
   const sitemapRes = await generateSitemap({
     rootDir,
     distDir,
     articles: publishedArticles,
     categories,
+    reporters,
     firestoreReachable: fsArtRes.ok && fsArtRes.articles.length > 0,
   });
 
   console.log(
-    `[prerender-seo] Pre-rendered ${articleCount} articles (${
+    `[prerender-seo] Pre-rendered ${articleCount} canonical articles (${legacyRedirectCount} legacy ID redirects, ${
       fsArtRes.ok ? fsArtRes.articles.length : 0
-    } live from Firestore), ${categoryCount} categories, /video, ${
+    } live from Firestore), ${categoryCount} categories, ${authorCount} authors, /video, ${
       TRUST_PAGES.length
-    } trust pages, 4 noindex admin/utility shells, and sitemap.xml (${sitemapRes.urlCount} URLs, source=${sitemapRes.source}).`
+    } trust pages, 4 noindex admin/utility shells, sitemap.xml (${sitemapRes.urlCount} URLs), and news-sitemap.xml (${sitemapRes.newsUrlCount} URLs within 48h, source=${sitemapRes.source}).`
   );
 }
 

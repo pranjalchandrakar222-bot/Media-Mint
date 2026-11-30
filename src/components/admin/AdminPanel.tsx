@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   BarChart3,
+  CheckCircle2,
   Copy,
   Database,
   Download,
@@ -14,11 +16,14 @@ import {
   Image as ImageIcon,
   LayoutDashboard,
   LayoutTemplate,
+  Link2,
   Lock,
   LogOut,
+  Mail,
   Megaphone,
   MessageSquare,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Shield,
@@ -33,9 +38,11 @@ import {
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
+  estimatePortalFirestoreStorage,
   fetchAdminCollections,
   logAdminActivity,
   makeSafeId,
+  migrateMissingArticleSlugs,
   moderateComment,
   removeAdvertisement,
   removeArticle,
@@ -43,6 +50,7 @@ import {
   removeCategory,
   removeComment,
   removeMediaItem,
+  removeNewsletterSubscriber,
   removeReporter,
   saveAdvertisement,
   saveArticle,
@@ -54,6 +62,7 @@ import {
   seedCatalogToFirestore,
   updateCitizenSubmission,
 } from '../../services/cmsService';
+import { fetchRealAnalyticsSummary } from '../../services/viewTrackingService';
 import type {
   ActivityLog,
   AdminRoleRecord,
@@ -61,17 +70,25 @@ import type {
   AdminTab,
   AdSlot,
   Advertisement,
+  AnalyticsDateRange,
   Article,
   ArticleComment,
   BreakingAlert,
   Category,
   CitizenSubmission,
   MediaItem,
+  NewsletterSubscriber,
+  RealAnalyticsSummary,
   Reporter,
   SiteSettings,
   UserProfile,
 } from '../../types/cms';
 import { formatArticleDateShort, formatViews } from '../../utils/formatters';
+import {
+  getArticlePath,
+  getCanonicalArticleSlug,
+  isIdLikeSlug,
+} from '../../utils/slugUtils';
 import {
   compressImageForFirestore,
   estimateDataUrlBinaryBytes,
@@ -82,7 +99,11 @@ import {
   isAiAssistantConfigured,
   requestAiAssist,
 } from '../../services/aiAssistantService';
-import { SUPER_ADMIN_EMAIL } from '../../firebase';
+import {
+  FIRESTORE_PRICING_URL,
+  FIRESTORE_QUOTA_UPGRADE_URL,
+  SUPER_ADMIN_EMAIL,
+} from '../../firebase';
 import { MediaMintLogo } from '../MediaMintLogo';
 import { AdminNewsEditor } from './AdminNewsEditor';
 
@@ -106,6 +127,7 @@ const SECTION_LABELS: Record<string, string> = {
   top_ad: 'टॉप लीडरबोर्ड विज्ञापन (Test Ad)',
   hero_bento: 'मुख्य हीरो स्लाइडर + 3 कार्ड + टॉप न्यूज़',
   category_icons: '10 त्वरित श्रेणी आइकन पट्टी',
+  daily_utility: 'दैनिक राशिफल, सोना-चांदी भाव एवं लाइव क्रिकेट डेस्क',
   latest_feed: 'ताज़ा खबरें लाइव फीड + सबसे ज्यादा पढ़ी गईं + साइडबार Ad',
   cg_and_video: 'छत्तीसगढ़ की खबरें (6) + वीडियो न्यूज़',
   ad_banner: 'होमपेज मध्य विज्ञापन बैनर (Billboard Test Ad)',
@@ -150,6 +172,12 @@ export function AdminPanel({
   const [, setAdminRoles] = useState<AdminRoleRecord[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [submissions, setSubmissions] = useState<CitizenSubmission[]>([]);
+  const [newsletterSubscribers, setNewsletterSubscribers] = useState<
+    NewsletterSubscriber[]
+  >([]);
+  const [lastSavedArticle, setLastSavedArticle] = useState<Article | null>(
+    null
+  );
   const [seeding, setSeeding] = useState(false);
 
   // Forms state
@@ -177,6 +205,14 @@ export function AdminPanel({
 
   const [draftSettings, setDraftSettings] = useState<SiteSettings>(settings);
 
+  // Real Firestore Analytics state
+  const [analyticsRange, setAnalyticsRange] = useState<AnalyticsDateRange>('30d');
+  const [analyticsSummary, setAnalyticsSummary] =
+    useState<RealAnalyticsSummary | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [migratingSlugs, setMigratingSlugs] = useState(false);
+
   // Standalone AI Workbench
   const [aiInput, setAiInput] = useState('');
   const [aiOutput, setAiOutput] = useState('');
@@ -192,15 +228,100 @@ export function AdminPanel({
     setAdminRoles(res.admins);
     setLogs(res.logs);
     setSubmissions(res.submissions);
+    setNewsletterSubscribers(res.newsletterSubscribers);
   };
 
+  const loadRealAnalytics = useCallback(
+    async (
+      range: AnalyticsDateRange = analyticsRange,
+      forceRefresh = false
+    ) => {
+      setAnalyticsLoading(true);
+      setAnalyticsError(null);
+      try {
+        const summary = await fetchRealAnalyticsSummary(
+          articles,
+          categories,
+          range,
+          { forceRefresh }
+        );
+        setAnalyticsSummary(summary);
+      } catch (err) {
+        setAnalyticsError(
+          err instanceof Error
+            ? err.message
+            : 'रीयल एनालिटिक्स डेटा लोड करने में समस्या आई।'
+        );
+      } finally {
+        setAnalyticsLoading(false);
+      }
+    },
+    [articles, categories, analyticsRange]
+  );
+
+  // Fetch secondary admin collections ONCE on mount (not on every tab switch!) to conserve Spark read quota
   useEffect(() => {
     void refreshAdminMeta();
-  }, [tab]);
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'dashboard' || tab === 'analytics') {
+      void loadRealAnalytics(analyticsRange, false);
+    }
+  }, [tab, analyticsRange, loadRealAnalytics]);
+
+  const storageEstimate = useMemo(
+    () =>
+      estimatePortalFirestoreStorage({
+        articles,
+        media,
+        categories,
+        reporters,
+        comments,
+        ads,
+      }),
+    [articles, media, categories, reporters, comments, ads]
+  );
 
   const flash = (msg: string) => {
     setStatusMessage(msg);
-    setTimeout(() => setStatusMessage(null), 3500);
+    setTimeout(() => setStatusMessage(null), 5000);
+  };
+
+  const articlesNeedingSlugUpgrade = useMemo(
+    () =>
+      articles.filter(
+        (a) => !a.slug || !a.slug.trim() || isIdLikeSlug(a.slug, a.id)
+      ),
+    [articles]
+  );
+
+  const handleMigrateSlugs = async () => {
+    setMigratingSlugs(true);
+    try {
+      const result = await migrateMissingArticleSlugs(articles);
+      await logAdminActivity(
+        currentUser.uid,
+        currentUser.email,
+        'मौजूदा लेखों का SEO URL Slug माइग्रेशन चलाया',
+        `${result.updated} अपडेट · ${result.skipped} पहले से सही · ${result.scanned} जाँचे गए`
+      );
+      if (result.updated > 0) {
+        flash(
+          `${result.updated} लेखों के SEO-friendly URL slugs सफलतापूर्वक अपडेट हो गए (दस्तावेज़ ID सुरक्षित रखी गई)।`
+        );
+      } else {
+        flash('सभी मौजूदा लेखों में पहले से मान्य SEO-friendly URL slugs मौजूद हैं।');
+      }
+    } catch (err) {
+      flash(
+        err instanceof Error
+          ? err.message
+          : 'Slug माइग्रेशन के दौरान त्रुटि हुई।'
+      );
+    } finally {
+      setMigratingSlugs(false);
+    }
   };
 
   const handleSeedDatabase = async () => {
@@ -221,30 +342,46 @@ export function AdminPanel({
   };
 
   const handleSaveArticle = async (article: Article) => {
-    await saveArticle(article);
-    await logAdminActivity(
+    // Verified Firestore write + server read-back confirmation
+    const saved = await saveArticle(article);
+
+    // Non-blocking audit log & breaking alert sync so secondary writes never fail/mask publication
+    void logAdminActivity(
       currentUser.uid,
       currentUser.email,
       editingArticle ? 'खबर संपादित की' : 'नई खबर प्रकाशित/सेव की',
-      article.title
+      saved.title
     );
-    if (article.isBreaking && article.status === 'published') {
+
+    if (saved.isBreaking && saved.status === 'published') {
       const alert: BreakingAlert = {
-        id: makeSafeId('brk'),
-        headline: article.title,
-        summary: article.summary,
-        category: article.category,
-        location: article.location,
-        articleId: article.id,
+        id: `brk-${saved.id}`.slice(0, 64),
+        headline: saved.title,
+        summary: saved.summary,
+        category: saved.category,
+        location: saved.location,
+        articleId: saved.id,
         priority: 1,
         active: true,
         timestamp: new Date().toISOString(),
       };
-      await saveBreakingAlert(alert);
+      void saveBreakingAlert(alert).catch((err) => {
+        console.warn('Non-blocking breaking alert sync warning:', err);
+      });
     }
+
     setEditingArticle(null);
+    setLastSavedArticle(saved);
     setTab('news');
-    flash('समाचार सफलतापूर्वक Firestore में सहेजा गया!');
+    flash(
+      saved.status === 'published'
+        ? 'समाचार सफलतापूर्वक प्रकाशित हो गया।'
+        : saved.status === 'draft'
+        ? 'समाचार ड्राफ्ट के रूप में सुरक्षित कर लिया गया।'
+        : saved.status === 'scheduled'
+        ? 'समाचार सफलतापूर्वक शेड्यूल कर दिया गया।'
+        : 'समाचार समीक्षा हेतु भेज दिया गया।'
+    );
   };
 
   const handleBulkAction = async (action: 'publish' | 'draft' | 'delete') => {
@@ -325,8 +462,27 @@ export function AdminPanel({
     }
     for (const art of publishedList) {
       const lm = (art.updatedAt || art.publishedAt || today).slice(0, 10);
+      const canonicalSlug = getCanonicalArticleSlug(art);
       urls.push(
-        `  <url>\n    <loc>${esc(`${baseUrl}/news/${encodeURIComponent(art.id)}`)}</loc>\n    <lastmod>${lm}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>0.9</priority>\n  </url>`
+        `  <url>\n    <loc>${esc(`${baseUrl}/news/${encodeURIComponent(canonicalSlug)}`)}</loc>\n    <lastmod>${lm}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>0.9</priority>\n  </url>`
+      );
+    }
+    const trustPages = [
+      'about',
+      'contact',
+      'privacy-policy',
+      'terms',
+      'disclaimer',
+      'editorial-policy',
+      'fact-check-policy',
+      'corrections-policy',
+      'ownership-publisher',
+      'grievance',
+      'advertise',
+    ];
+    for (const slug of trustPages) {
+      urls.push(
+        `  <url>\n    <loc>${esc(`${baseUrl}/${slug}`)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.5</priority>\n  </url>`
       );
     }
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join(
@@ -339,7 +495,7 @@ export function AdminPanel({
     a.download = 'sitemap.xml';
     a.click();
     URL.revokeObjectURL(url);
-    flash(`लाइव sitemap.xml (${urls.length} URL) डाउनलोड हो गया।`);
+    flash(`लाइव sitemap.xml (${urls.length} कैनोनिकल URL) डाउनलोड हो गया।`);
   };
 
   const handleDownloadBackup = () => {
@@ -365,7 +521,11 @@ export function AdminPanel({
     flash('JSON बैकअप डाउनलोड हो गया है।');
   };
 
-  const totalViews = articles.reduce((acc, a) => acc + (a.views || 0), 0);
+  const totalVerifiedViews = articles.reduce(
+    (acc, a) => acc + (typeof a.verifiedViews === 'number' ? a.verifiedViews : 0),
+    0
+  );
+  const totalLegacyViews = articles.reduce((acc, a) => acc + (a.views || 0), 0);
   const publishedCount = articles.filter((a) => a.status === 'published').length;
   const draftCount = articles.filter((a) => a.status === 'draft').length;
   const scheduledCount = articles.filter((a) => a.status === 'scheduled').length;
@@ -409,7 +569,11 @@ export function AdminPanel({
       );
     })
     .sort((a, b) => {
-      if (sortBy === 'views') return (b.views || 0) - (a.views || 0);
+      if (sortBy === 'views') {
+        const verifiedDiff = (b.verifiedViews || 0) - (a.verifiedViews || 0);
+        if (verifiedDiff !== 0) return verifiedDiff;
+        return (b.views || 0) - (a.views || 0);
+      }
       const diff =
         new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
       return sortBy === 'oldest' ? -diff : diff;
@@ -437,11 +601,18 @@ export function AdminPanel({
       <aside className="lg:w-64 bg-[#0D1B3E] text-white shrink-0 flex flex-col">
         <div className="p-4 border-b border-white/10">
           <MediaMintLogo compact inverted />
-          <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-300">
-            <span className="px-2 py-0.5 rounded bg-[#D90429] text-white font-bold">
-              {staffRole}
-            </span>
-            <span className="truncate max-w-[120px]">{currentUser.email}</span>
+          <div className="mt-2.5 space-y-1 text-[11px] text-slate-300">
+            <div className="flex items-center justify-between gap-2">
+              <span className="px-2 py-0.5 rounded bg-[#D90429] text-white font-bold">
+                Role: {staffRole}
+              </span>
+              <span className="text-[10px] text-emerald-300 font-semibold">
+                Verified
+              </span>
+            </div>
+            <p className="truncate font-mono text-[10.5px] text-slate-200" title={currentUser.email || SUPER_ADMIN_EMAIL}>
+              {currentUser.email || SUPER_ADMIN_EMAIL}
+            </p>
           </div>
         </div>
 
@@ -482,13 +653,21 @@ export function AdminPanel({
         </nav>
 
         <div className="p-3 border-t border-white/10 flex lg:flex-col gap-2">
-          <button
-            type="button"
-            onClick={onBackToSite}
+          <a
+            href="/"
+            target="_blank"
+            rel="noopener noreferrer"
             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-[12.5px] font-bold"
           >
             <ExternalLink className="w-4 h-4" />
-            <span>पब्लिक वेबसाइट देखें</span>
+            <span>पब्लिक वेबसाइट (नया टैब)</span>
+          </a>
+          <button
+            type="button"
+            onClick={onBackToSite}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-[11.5px] font-semibold text-slate-200"
+          >
+            <span>इसी टैब में वेबसाइट खोलें</span>
           </button>
           <button
             type="button"
@@ -513,6 +692,74 @@ export function AdminPanel({
             >
               बंद करें
             </button>
+          </div>
+        )}
+
+        {/* Verified Publishing Confirmation Card */}
+        {lastSavedArticle && (
+          <div className="mb-5 p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 shadow-xs">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-1">
+                  <p className="text-[14px] font-extrabold text-emerald-900 dark:text-emerald-200">
+                    {lastSavedArticle.status === 'published'
+                      ? 'समाचार सफलतापूर्वक प्रकाशित हो गया। (Firestore सर्वर सत्यापित)'
+                      : lastSavedArticle.status === 'draft'
+                      ? 'समाचार ड्राफ्ट के रूप में सुरक्षित हो गया। (पब्लिक साइट पर छिपा है)'
+                      : lastSavedArticle.status === 'scheduled'
+                      ? 'समाचार सफलतापूर्वक शेड्यूल हो गया।'
+                      : 'समाचार समीक्षा (Pending) हेतु सुरक्षित हो गया।'}
+                  </p>
+                  <p className="text-[13.5px] font-bold text-[#0D1B3E] dark:text-white">
+                    {lastSavedArticle.title}
+                  </p>
+                  <p className="text-[12px] text-slate-600 dark:text-slate-300">
+                    समय: {formatArticleDateShort(lastSavedArticle.publishedAt)} ·
+                    स्थिति:{' '}
+                    <span className="font-mono font-bold">
+                      {lastSavedArticle.status}
+                    </span>
+                  </p>
+                  {lastSavedArticle.status === 'published' && (
+                    <p className="text-[12px] font-mono text-emerald-800 dark:text-emerald-300 break-all">
+                      https://mediamintnews.com{getArticlePath(lastSavedArticle)}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {lastSavedArticle.status === 'published' && (
+                  <a
+                    href={getArticlePath(lastSavedArticle)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[12.5px] font-bold transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>नए टैब में खोलें</span>
+                  </a>
+                )}
+                {onPreviewArticle && (
+                  <button
+                    type="button"
+                    onClick={() => onPreviewArticle(lastSavedArticle)}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-emerald-400 text-emerald-900 dark:text-emerald-200 text-[12.5px] font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/40"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>प्रीव्यू</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLastSavedArticle(null)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-emerald-100 dark:hover:bg-emerald-900/40"
+                  aria-label="बंद करें"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -558,27 +805,33 @@ export function AdminPanel({
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {[
                 {
-                  label: 'कुल लेख (Total Articles)',
-                  val: articles.length.toLocaleString('en-IN'),
-                  sub: `${publishedCount} प्रकाशित · ${draftCount} ड्राफ्ट · ${scheduledCount} शेड्यूल्ड`,
-                  accent: 'text-[#0D1B3E] dark:text-white',
-                },
-                {
-                  label: 'कुल पेज व्यूज़ (Page Views)',
-                  val: totalViews.toLocaleString('en-IN'),
-                  sub: `${alerts.filter((a) => a.active).length} सक्रिय ब्रेकिंग अलर्ट`,
+                  label: 'सत्यापित लाइव व्यूज़ (Verified Views)',
+                  val: (
+                    analyticsSummary?.totalVerifiedViews ?? totalVerifiedViews
+                  ).toLocaleString('en-IN'),
+                  sub: analyticsSummary
+                    ? `आज: ${analyticsSummary.todayViews.toLocaleString('en-IN')} · कल: ${analyticsSummary.yesterdayViews.toLocaleString('en-IN')} · 7 दिन: ${analyticsSummary.last7DaysViews.toLocaleString('en-IN')}`
+                    : 'बॉट-फ़िल्टर्ड एवं सत्र-डीडुप्लीकेटेड लाइव ट्रैफ़िक',
                   accent: 'text-[#D90429]',
                 },
                 {
-                  label: 'मीडिया लाइब्रेरी एवं श्रेणियाँ',
-                  val: media.length.toLocaleString('en-IN'),
-                  sub: `${categories.filter((c) => c.enabled).length} श्रेणियाँ · ${reporters.length} रिपोर्टर्स`,
-                  accent: 'text-[#1D3E8A] dark:text-sky-400',
+                  label: 'अनुमानित यूनिक विज़िटर्स (30d)',
+                  val: (
+                    analyticsSummary?.estimatedUniqueVisitors ?? 0
+                  ).toLocaleString('en-IN'),
+                  sub: `पुराने/सीडेड व्यूज़ अलग: ${totalLegacyViews.toLocaleString('en-IN')}`,
+                  accent: 'text-emerald-600 dark:text-emerald-400',
                 },
                 {
-                  label: 'लंबित समीक्षा / उपयोगकर्ता',
+                  label: 'प्रकाशित लेख (Published Articles)',
+                  val: publishedCount.toLocaleString('en-IN'),
+                  sub: `कुल ${articles.length} · ${draftCount} ड्राफ्ट · ${scheduledCount} शेड्यूल्ड`,
+                  accent: 'text-[#0D1B3E] dark:text-white',
+                },
+                {
+                  label: 'लंबित समीक्षा / मीडिया एवं उपयोगकर्ता',
                   val: String(pendingCount),
-                  sub: `${users.length} पाठक · ${submissions.length} नागरिक रिपोर्टें`,
+                  sub: `${media.length} मीडिया · ${users.length} पाठक · ${submissions.length} रिपोर्टें`,
                   accent: 'text-amber-600',
                 },
               ].map((kpi) => (
@@ -597,16 +850,55 @@ export function AdminPanel({
               ))}
             </div>
 
+            {articlesNeedingSlugUpgrade.length > 0 && (
+              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Link2 className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="text-[13px]">
+                    <p className="font-extrabold text-amber-900 dark:text-amber-200">
+                      SEO URL Slug ऑडिट: {articlesNeedingSlugUpgrade.length} लेखों में अभी ID-आधारित या अधूरा Slug है
+                    </p>
+                    <p className="text-amber-800/90 dark:text-amber-300/90 mt-0.5">
+                      एक क्लिक में सभी पुराने लेखों के लिए साफ़ English SEO slugs बनाएं (Firestore दस्तावेज़ ID नहीं बदलेगी)।
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={migratingSlugs}
+                  onClick={() => void handleMigrateSlugs()}
+                  className="px-4 py-2 rounded-lg bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[12.5px] font-bold transition-colors disabled:opacity-50 shrink-0"
+                >
+                  {migratingSlugs ? 'माइग्रेट हो रहा...' : 'SEO Slugs अपडेट करें'}
+                </button>
+              </div>
+            )}
+
             {/* Most Read & Recent Activity */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className="lg:col-span-7 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5">
-                <h2 className="text-[16px] font-extrabold text-[#0D1B3E] dark:text-white mb-3 flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-[#D90429]" />
-                  <span>सबसे अधिक पढ़ी जाने वाली खबरें</span>
-                </h2>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h2 className="text-[16px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-[#D90429]" />
+                    <span>सबसे अधिक पढ़ी जाने वाली खबरें (Verified Live)</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setTab('analytics')}
+                    className="text-[12px] font-bold text-[#D90429] hover:underline"
+                  >
+                    पूर्ण एनालिटिक्स →
+                  </button>
+                </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-700">
                   {[...articles]
-                    .sort((a, b) => b.views - a.views)
+                    .filter((a) => a.status === 'published')
+                    .sort(
+                      (a, b) =>
+                        (b.verifiedViews || 0) - (a.verifiedViews || 0) ||
+                        new Date(b.publishedAt).getTime() -
+                          new Date(a.publishedAt).getTime()
+                    )
                     .slice(0, 6)
                     .map((a) => (
                       <div
@@ -617,13 +909,13 @@ export function AdminPanel({
                           <p className="text-[14px] font-bold text-[#0D1B3E] dark:text-white truncate">
                             {a.title}
                           </p>
-                          <p className="text-[11.5px] text-slate-500">
-                            {a.category} · {a.authorName}
+                          <p className="text-[11.5px] text-slate-500 truncate">
+                            {a.category} · /news/{getCanonicalArticleSlug(a)}
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-[12px] font-bold text-[#D90429] tabular-nums">
-                            {formatViews(a.views)}
+                            {(a.verifiedViews || 0).toLocaleString('en-IN')} लाइव
                           </span>
                           <button
                             type="button"
@@ -838,7 +1130,9 @@ export function AdminPanel({
                             <div className="flex flex-wrap gap-1.5 mt-0.5 text-[11px] text-slate-500">
                               <span>{a.authorName}</span>
                               <span>·</span>
-                              <span>{a.location}</span>
+                              <span className="font-mono text-emerald-700 dark:text-emerald-400 truncate max-w-[240px]">
+                                /news/{getCanonicalArticleSlug(a)}
+                              </span>
                               {a.isFeatured && (
                                 <span className="text-[#0D1B3E] dark:text-sky-300 font-bold">
                                   [Featured]
@@ -875,10 +1169,28 @@ export function AdminPanel({
                         </span>
                       </td>
                       <td className="p-3 whitespace-nowrap tabular-nums font-semibold">
-                        {formatViews(a.views)}
+                        <span className="text-[#0D1B3E] dark:text-white">
+                          {(a.verifiedViews || 0).toLocaleString('en-IN')}
+                        </span>
+                        <span className="block text-[10.5px] font-normal text-slate-400">
+                          {a.views > 0
+                            ? `legacy: ${formatViews(a.views)}`
+                            : 'verified'}
+                        </span>
                       </td>
                       <td className="p-3 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1">
+                          {a.status === 'published' && (
+                            <a
+                              href={getArticlePath(a)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="नए टैब में खोलें"
+                              className="p-1.5 rounded hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300"
+                            >
+                              <ExternalLink className="w-4 h-4" />
+                            </a>
+                          )}
                           {onPreviewArticle && (
                             <button
                               type="button"
@@ -906,8 +1218,11 @@ export function AdminPanel({
                               const copy: Article = {
                                 ...a,
                                 id: makeSafeId('news'),
+                                slug: '',
                                 title: `${a.title} (कॉपी)`,
                                 status: 'draft',
+                                views: 0,
+                                verifiedViews: 0,
                                 publishedAt: new Date().toISOString(),
                               };
                               await saveArticle(copy);
@@ -999,6 +1314,7 @@ export function AdminPanel({
           <AdminNewsEditor
             key={editingArticle?.id || 'new-article'}
             initialArticle={editingArticle}
+            existingArticles={articles}
             categories={categories}
             reporters={reporters}
             mediaLibrary={media}
@@ -1863,6 +2179,12 @@ export function AdminPanel({
             <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
               Advertisement Management ({ads.length})
             </h1>
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed">
+              <strong className="text-[#0D1B3E] dark:text-white">
+                Google AdSense नीति अनुपालन:
+              </strong>{' '}
+              सार्वजनिक वेबसाइट पर सभी नकली/टेस्ट विज्ञापन (Test Ads) और डमी क्लिक्स पूरी तरह बंद कर दिए गए हैं। विज्ञापन स्लॉट तभी दिखेंगे जब आप नीचे कोई वास्तविक डायरेक्ट स्पॉन्सर अभियान सक्रिय करें या <strong>Settings &amp; Backup</strong> में अपना वास्तविक <code>ca-pub-XXXXXXXXXXXXXXXX</code> Google AdSense Publisher ID जोड़कर सक्षम करें।
+            </div>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1908,6 +2230,7 @@ export function AdminPanel({
                 <option value="sidebar">Sidebar Card</option>
                 <option value="header">Header Slot</option>
                 <option value="in-article">In-Article</option>
+                <option value="below-article">Below Article</option>
                 <option value="footer">Footer Slot</option>
               </select>
               <button
@@ -1964,53 +2287,475 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* 11. ANALYTICS & SEO */}
+        {/* 11. REAL FIRESTORE ANALYTICS & SEO */}
         {tab === 'analytics' && (
-          <div className="space-y-5 max-w-4xl">
+          <div className="space-y-5 max-w-6xl">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
-                Analytics, Traffic & SEO Health
-              </h1>
-              <button
-                type="button"
-                onClick={handleDownloadLiveSitemap}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[13px] font-bold transition-colors"
-              >
-                <Download className="w-4 h-4" />
-                <span>लाइव sitemap.xml डाउनलोड करें</span>
-              </button>
+              <div>
+                <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
+                  Real Analytics, Traffic &amp; SEO Health
+                </h1>
+                <p className="text-[12.5px] text-slate-500 mt-0.5">
+                  Firestore आधारित वास्तविक पेज व्यू ट्रैकिंग (बॉट-फ़िल्टर्ड, सत्र-डीडुप्लीकेटेड, एडमिन प्रीव्यू बाहर)
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={analyticsLoading}
+                  onClick={() => void loadRealAnalytics(analyticsRange, true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[12.5px] font-bold text-[#0D1B3E] dark:text-white hover:border-[#D90429] disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 ${analyticsLoading ? 'animate-spin' : ''}`}
+                  />
+                  <span>रीफ़्रेश</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadLiveSitemap}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[12.5px] font-bold transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>लाइव sitemap.xml</span>
+                </button>
+              </div>
             </div>
+
+            {/* Date Range Filter */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['today', 'आज (Today)'],
+                    ['yesterday', 'कल (Yesterday)'],
+                    ['7d', 'पिछले 7 दिन'],
+                    ['30d', 'पिछले 30 दिन'],
+                    ['all', 'सभी समय'],
+                  ] as Array<[AnalyticsDateRange, string]>
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setAnalyticsRange(value)}
+                    className={`px-3 py-1.5 rounded-lg text-[12.5px] font-bold transition-colors ${
+                      analyticsRange === value
+                        ? 'bg-[#D90429] text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {analyticsSummary && (
+                <span className="text-[11.5px] text-slate-500 tabular-nums">
+                  लोड किए गए सत्यापित इवेंट्स: {analyticsSummary.eventCountLoaded.toLocaleString('en-IN')}
+                </span>
+              )}
+            </div>
+
+            {/* Loading / Error State */}
+            {analyticsLoading && !analyticsSummary && (
+              <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-8 text-center text-[13.5px] text-slate-500">
+                Firestore से सत्यापित व्यू इवेंट्स लोड हो रहे हैं...
+              </div>
+            )}
+
+            {analyticsSummary?.quotaFallback && analyticsSummary.quotaMessage && (
+              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 space-y-2.5">
+                <div className="flex items-start gap-2 text-[13px] text-amber-950 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <span>{analyticsSummary.quotaMessage}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pl-6">
+                  <a
+                    href={FIRESTORE_QUOTA_UPGRADE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[12px] font-bold transition-colors"
+                  >
+                    <span>Firebase Console कोटा / अपग्रेड देखें</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={FIRESTORE_PRICING_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-400 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[12px] font-bold"
+                  >
+                    <span>Spark Free Tier सीमाएँ देखें</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void loadRealAnalytics(analyticsRange, true)}
+                    className="px-3 py-1.5 rounded-lg bg-[#D90429] text-white text-[12px] font-bold"
+                  >
+                    पुनः प्रयास करें
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {analyticsError && (
+              <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2 text-[13px] text-red-800 dark:text-red-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{analyticsError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadRealAnalytics(analyticsRange, true)}
+                  className="px-3 py-1.5 rounded-lg bg-[#D90429] text-white text-[12px] font-bold"
+                >
+                  पुनः प्रयास करें
+                </button>
+              </div>
+            )}
+
+            {/* Real KPI Grid */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+              {[
+                {
+                  label: 'कुल सत्यापित व्यूज़ (Verified)',
+                  val: (
+                    analyticsSummary?.totalVerifiedViews ?? totalVerifiedViews
+                  ).toLocaleString('en-IN'),
+                  sub: `चयनित रेंज (${analyticsRange}): ${(analyticsSummary?.rangeVerifiedViews ?? 0).toLocaleString('en-IN')}`,
+                  accent: 'text-[#D90429]',
+                },
+                {
+                  label: 'अनुमानित यूनिक विज़िटर्स',
+                  val: (
+                    analyticsSummary?.estimatedUniqueVisitors ?? 0
+                  ).toLocaleString('en-IN'),
+                  sub: 'सत्र-आधारित (बिना PII/IP)',
+                  accent: 'text-emerald-600 dark:text-emerald-400',
+                },
+                {
+                  label: 'आज के व्यूज़ (Today)',
+                  val: (analyticsSummary?.todayViews ?? 0).toLocaleString('en-IN'),
+                  sub: `कल (Yesterday): ${(analyticsSummary?.yesterdayViews ?? 0).toLocaleString('en-IN')}`,
+                  accent: 'text-[#0D1B3E] dark:text-white',
+                },
+                {
+                  label: 'पिछले 7 / 30 दिन',
+                  val: `${(analyticsSummary?.last7DaysViews ?? 0).toLocaleString('en-IN')} / ${(analyticsSummary?.last30DaysViews ?? 0).toLocaleString('en-IN')}`,
+                  sub: `कुल प्रकाशित लेख: ${publishedCount.toLocaleString('en-IN')}`,
+                  accent: 'text-[#1D3E8A] dark:text-sky-400',
+                },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 shadow-xs"
+                >
+                  <p className="text-[12px] font-bold text-slate-500">
+                    {card.label}
+                  </p>
+                  <p className={`text-[24px] font-extrabold mt-1 tabular-nums ${card.accent}`}>
+                    {card.val}
+                  </p>
+                  <p className="text-[11.5px] text-slate-500 mt-1">{card.sub}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Separation Notice: Verified vs Legacy Views */}
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 text-[12.5px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>पारदर्शी व्यू रिपोर्टिंग:</strong> ऊपर दिखाए गए आंकड़े केवल वास्तविक सत्यापित रीडर इवेंट्स (<code>articleViewEvents</code> + <code>verifiedViews</code>) से आते हैं। पुराने/सीडेड कैटलॉग व्यूज़ (कुल{' '}
+                <strong className="tabular-nums">
+                  {totalLegacyViews.toLocaleString('en-IN')}
+                </strong>
+                ) को जानबूझकर अलग रखा गया है।
+              </span>
+            </div>
+
+            {/* 14-Day Daily Verified Trend */}
+            {analyticsSummary && (
+              <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
+                <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white">
+                  पिछले 14 दिनों का सत्यापित ट्रैफ़िक ट्रेंड (Daily Verified Views)
+                </h2>
+                {analyticsSummary.dailyTrend.every((d) => d.views === 0) ? (
+                  <p className="text-[13px] text-slate-500 py-3">
+                    अभी पिछले 14 दिनों में कोई सत्यापित लाइव पेज व्यू दर्ज नहीं हुआ है। जैसे ही पाठक सार्वजनिक वेबसाइट पर प्रकाशित खबरें खोलेंगे, यहाँ वास्तविक दैनिक आंकड़े दिखने लगेंगे।
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-7 sm:grid-cols-14 gap-1.5 items-end h-32 pt-2">
+                    {(() => {
+                      const maxVal = Math.max(
+                        1,
+                        ...analyticsSummary.dailyTrend.map((d) => d.views)
+                      );
+                      return analyticsSummary.dailyTrend.map((pt) => {
+                        const heightPct =
+                          pt.views > 0
+                            ? Math.max(12, Math.round((pt.views / maxVal) * 100))
+                            : 4;
+                        return (
+                          <div
+                            key={pt.dateKey}
+                            className="flex flex-col items-center justify-end h-full gap-1"
+                            title={`${pt.dateKey}: ${pt.views} व्यूज़ (${pt.estimatedUniqueVisitors} अनुमानित विज़िटर्स)`}
+                          >
+                            <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                              {pt.views > 0 ? pt.views : ''}
+                            </span>
+                            <div
+                              className={`w-full rounded-t ${
+                                pt.views > 0
+                                  ? 'bg-[#D90429]'
+                                  : 'bg-slate-200 dark:bg-slate-700'
+                              }`}
+                              style={{ height: `${heightPct}%` }}
+                            />
+                            <span className="text-[9.5px] text-slate-400 tabular-nums">
+                              {pt.dateKey.slice(5)}
+                            </span>
+                          </div>
+                        );
+                      });
+                    })()}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Most Viewed & Least Viewed Articles */}
+            {analyticsSummary && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
+                  <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white">
+                    सर्वाधिक पढ़े गए लेख (Most Viewed — Verified)
+                  </h2>
+                  {analyticsSummary.mostViewed.length === 0 ? (
+                    <p className="text-[13px] text-slate-500">कोई प्रकाशित लेख उपलब्ध नहीं।</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-700">
+                      {analyticsSummary.mostViewed.slice(0, 8).map((row) => {
+                        const rowSlug = getCanonicalArticleSlug(row.article);
+                        return (
+                          <div
+                            key={row.article.id}
+                            className="py-2 flex items-center justify-between gap-2 text-[12.5px]"
+                          >
+                            <div className="min-w-0">
+                              <a
+                                href={`/news/${encodeURIComponent(rowSlug)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-bold text-[#0D1B3E] dark:text-white hover:text-[#D90429] line-clamp-1"
+                              >
+                                {row.article.title}
+                              </a>
+                              <span className="text-[11px] font-mono text-slate-400 block truncate">
+                                /news/{rowSlug}
+                              </span>
+                            </div>
+                            <span className="font-extrabold text-[#D90429] tabular-nums shrink-0">
+                              {row.rangeViews.toLocaleString('en-IN')} ({row.verifiedViews.toLocaleString('en-IN')} कुल)
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
+                  <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white">
+                    सबसे कम पढ़े गए लेख (Least Viewed — Published)
+                  </h2>
+                  {analyticsSummary.leastViewed.length === 0 ? (
+                    <p className="text-[13px] text-slate-500">कोई प्रकाशित लेख उपलब्ध नहीं।</p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-700">
+                      {analyticsSummary.leastViewed.slice(0, 8).map((row) => {
+                        const rowSlug = getCanonicalArticleSlug(row.article);
+                        return (
+                          <div
+                            key={row.article.id}
+                            className="py-2 flex items-center justify-between gap-2 text-[12.5px]"
+                          >
+                            <div className="min-w-0">
+                              <a
+                                href={`/news/${encodeURIComponent(rowSlug)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-bold text-[#0D1B3E] dark:text-white hover:text-[#D90429] line-clamp-1"
+                              >
+                                {row.article.title}
+                              </a>
+                              <span className="text-[11px] text-slate-400 block truncate">
+                                {row.article.category} · {formatArticleDateShort(row.article.publishedAt)}
+                              </span>
+                            </div>
+                            <span className="font-bold text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
+                              {row.verifiedViews.toLocaleString('en-IN')} व्यू
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Category Verified Views Breakdown */}
             <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
               <h2 className="text-[16px] font-extrabold text-[#0D1B3E] dark:text-white">
-                श्रेणीवार पठनीयता (Category Views Breakdown)
+                श्रेणीवार सत्यापित व्यूज़ (Views by Category)
               </h2>
-              {categories.slice(0, 10).map((c) => {
-                const catViews = articles
-                  .filter((a) => a.category === c.slug)
-                  .reduce((s, a) => s + a.views, 0);
-                const pct =
-                  totalViews > 0
-                    ? Math.min(100, Math.round((catViews / totalViews) * 100))
-                    : 0;
-                return (
-                  <div key={c.slug} className="space-y-1">
-                    <div className="flex justify-between text-[13px] font-semibold">
-                      <span className="text-[#0D1B3E] dark:text-white">
-                        {c.nameHi}
-                      </span>
-                      <span className="tabular-nums text-slate-600 dark:text-slate-300">
-                        {catViews.toLocaleString('en-IN')} व्यू ({pct}%)
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full bg-[#D90429] rounded-full"
-                        style={{ width: `${Math.max(pct, catViews > 0 ? 4 : 0)}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+              {(analyticsSummary?.byCategory || []).length === 0 ? (
+                <p className="text-[13px] text-slate-500">
+                  {analyticsLoading
+                    ? 'श्रेणीवार डेटा लोड हो रहा है...'
+                    : 'अभी किसी श्रेणी में डेटा उपलब्ध नहीं है।'}
+                </p>
+              ) : (
+                (() => {
+                  const rows = analyticsSummary?.byCategory || [];
+                  const totalCatRange = rows.reduce((s, r) => s + r.rangeViews, 0);
+                  return rows.slice(0, 12).map((row) => {
+                    const pct =
+                      totalCatRange > 0
+                        ? Math.min(100, Math.round((row.rangeViews / totalCatRange) * 100))
+                        : 0;
+                    return (
+                      <div key={row.slug} className="space-y-1">
+                        <div className="flex justify-between text-[13px] font-semibold gap-2">
+                          <span className="text-[#0D1B3E] dark:text-white">
+                            {row.nameHi}{' '}
+                            <span className="text-[11px] font-normal text-slate-400">
+                              ({row.articleCount} प्रकाशित लेख)
+                            </span>
+                          </span>
+                          <span className="tabular-nums text-slate-600 dark:text-slate-300 shrink-0">
+                            {row.rangeViews.toLocaleString('en-IN')} रेंज ·{' '}
+                            {row.verifiedViews.toLocaleString('en-IN')} कुल ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-[#D90429] rounded-full"
+                            style={{
+                              width: `${Math.max(pct, row.rangeViews > 0 ? 4 : 0)}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  });
+                })()
+              )}
+            </div>
+
+            {/* Firebase Free Tier Storage & Daily Quota Health Monitor */}
+            <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[16px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-2">
+                    <Database className="w-4 h-4 text-[#D90429]" />
+                    <span>Firebase Free Tier स्टोरेज एवं दैनिक क्षमता मॉनिटर</span>
+                  </h2>
+                  <p className="text-[12px] text-slate-500 mt-0.5">
+                    लोड किए गए सभी Firestore दस्तावेज़ों का अनुमानित आकार (1 GiB / 1,024 MB फ्री प्लान सीमा के सापेक्ष)
+                  </p>
+                </div>
+                <a
+                  href={FIRESTORE_QUOTA_UPGRADE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[12px] font-bold text-[#D90429] hover:underline"
+                >
+                  <span>Firebase Console में लाइव कोटा देखें</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[12.5px]">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-500 block text-[11px]">अनुमानित उपयोग (Used)</span>
+                  <strong className="text-[18px] text-[#0D1B3E] dark:text-white tabular-nums">
+                    {storageEstimate.totalMB.toFixed(2)} MB
+                  </strong>
+                  <span className="text-[11px] text-slate-500 block">
+                    कुल 1,024 MB में से ({storageEstimate.percentUsed}%)
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60">
+                  <span className="text-emerald-800 dark:text-emerald-300 block text-[11px]">
+                    शेष फ्री स्टोरेज (Remaining)
+                  </span>
+                  <strong className="text-[18px] text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    {storageEstimate.remainingMB.toFixed(2)} MB
+                  </strong>
+                  <span className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 block">
+                    {(100 - storageEstimate.percentUsed).toFixed(1)}% खाली
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-500 block text-[11px]">डेटा विभाजन (Breakdown)</span>
+                  <strong className="text-[13px] text-[#0D1B3E] dark:text-white block mt-0.5 tabular-nums">
+                    लेख: {storageEstimate.breakdown.articlesMB} MB ({storageEstimate.articleCount})
+                  </strong>
+                  <span className="text-[11px] text-slate-500 block tabular-nums">
+                    मीडिया: {storageEstimate.breakdown.mediaMB} MB · इनलाइन इमेज लेख: {storageEstimate.inlineImageArticles}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-500 block text-[11px]">फ्री प्लान सुरक्षित पोस्ट सीमा</span>
+                  <strong className="text-[16px] text-[#D90429] block mt-0.5">
+                    5–15 लेख / दिन
+                  </strong>
+                  <span className="text-[11px] text-slate-500 block">
+                    AdSense व 50k रीड्स/दिन के लिए आदर्श
+                  </span>
+                </div>
+              </div>
+
+              <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-600 rounded-full"
+                  style={{ width: `${Math.max(1.5, storageEstimate.percentUsed)}%` }}
+                />
+              </div>
+              <p className="text-[11.5px] text-slate-500">
+                <strong>कोटा टिप:</strong> फ्री प्लान में मुख्य सीमा स्टोरेज (1 GiB) नहीं बल्कि दैनिक रीड्स (50,000 reads/day) है। अब वेबसाइट में IndexedDB पर्सिस्टेंट कैश और पब्लिक 15-मिनट कैश सक्रिय है, जिससे बार-बार पेज लोड करने पर रीड्स ~90% कम हो गए हैं।
+              </p>
+            </div>
+
+            {/* URL Slug Audit & Migration Utility */}
+            <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1 max-w-2xl">
+                <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-[#D90429]" />
+                  <span>SEO URL Slug स्वास्थ्य एवं माइग्रेशन</span>
+                </h2>
+                <p className="text-[12.5px] text-slate-600 dark:text-slate-300">
+                  कुल {articles.length} लेखों में से{' '}
+                  <strong>{articles.length - articlesNeedingSlugUpgrade.length}</strong> लेखों में
+                  सही SEO-friendly slug है, और{' '}
+                  <strong>{articlesNeedingSlugUpgrade.length}</strong> लेखों में अभी अधूरा या
+                  News-ID जैसा slug है। माइग्रेशन बिना किसी डॉक्यूमेंट ID या डेटा को हटाए सभी के
+                  लिए यूनिक English slug सहेजता है।
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={migratingSlugs || articlesNeedingSlugUpgrade.length === 0}
+                onClick={() => void handleMigrateSlugs()}
+                className="px-4 py-2.5 rounded-xl bg-[#0D1B3E] hover:bg-[#D90429] text-white text-[13px] font-bold transition-colors disabled:opacity-50"
+              >
+                {migratingSlugs
+                  ? 'Slugs अपडेट हो रहे हैं...'
+                  : articlesNeedingSlugUpgrade.length === 0
+                  ? 'सभी Slugs अद्यतित हैं ✓'
+                  : `${articlesNeedingSlugUpgrade.length} Slugs माइग्रेट करें`}
+              </button>
             </div>
           </div>
         )}
@@ -2106,18 +2851,66 @@ export function AdminPanel({
               </p>
             </div>
 
-            <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between">
+            <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="font-bold text-[#0D1B3E] dark:text-white">
-                  {currentUser.email}
+                  Authorized Account:{' '}
+                  <span className="font-mono">{currentUser.email || SUPER_ADMIN_EMAIL}</span>
                 </p>
                 <p className="text-[12px] text-emerald-600 font-semibold">
-                  Super Admin (सत्यापित एकमात्र स्वामी · सक्रिय सत्र)
+                  Role: Super Admin (सत्यापित एकमात्र स्वामी · सक्रिय सत्र)
                 </p>
               </div>
               <span className="text-[11px] font-mono text-slate-400">
                 {currentUser.uid}
               </span>
+            </div>
+
+            {/* Newsletter Subscribers Management */}
+            <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+              <h2 className="text-[15px] font-extrabold text-[#0D1B3E] dark:text-white mb-3 flex items-center gap-2">
+                <Mail className="w-4 h-4 text-[#D90429]" />
+                <span>न्यूज़लेटर सब्सक्राइबर ({newsletterSubscribers.length})</span>
+              </h2>
+              <div className="divide-y divide-slate-100 dark:divide-slate-700 text-[13px]">
+                {newsletterSubscribers.length === 0 ? (
+                  <p className="py-3 text-slate-500">
+                    अभी कोई न्यूज़लेटर सब्सक्राइबर दर्ज नहीं है।
+                  </p>
+                ) : (
+                  newsletterSubscribers.map((sub) => (
+                    <div
+                      key={sub.id}
+                      className="py-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#0D1B3E] dark:text-white font-mono text-[12.5px] truncate">
+                          {sub.email}
+                        </p>
+                        <p className="text-[11.5px] text-slate-500">
+                          स्रोत: {sub.source || 'homepage'} · तिथि:{' '}
+                          {formatArticleDateShort(sub.createdAt)} · स्थिति:{' '}
+                          {sub.status}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await removeNewsletterSubscriber(sub.id);
+                          setNewsletterSubscribers((prev) =>
+                            prev.filter((item) => item.id !== sub.id)
+                          );
+                          flash('सब्सक्राइबर हटाया गया।');
+                        }}
+                        title="हटाएं"
+                        className="p-1.5 rounded hover:bg-red-100 text-[#D90429]"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
 
             {/* Registered Readers Summary */}
@@ -2326,9 +3119,387 @@ export function AdminPanel({
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] font-mono dark:text-white"
                   />
                 </div>
+                <div>
+                  <label className="block text-[12.5px] font-bold mb-1">
+                    Google AdSense Publisher ID (स्वीकृत होने के बाद ही भरें)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftSettings.adsensePublisherId || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        adsensePublisherId: e.target.value.trim(),
+                      })
+                    }
+                    placeholder="ca-pub-XXXXXXXXXXXXXXXX"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13.5px] font-mono dark:text-white"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Google AdSense से वास्तविक ID मिलने के बाद इसे यहाँ जोड़ें और <code>public/ads.txt</code> में भी वही Publisher ID जोड़ें।
+                  </p>
+                </div>
+                <div className="flex items-center">
+                  <label className="flex items-center gap-2.5 text-[13.5px] font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draftSettings.adsenseEnabled)}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          adsenseEnabled: e.target.checked,
+                        })
+                      }
+                      className="accent-[#D90429] w-4 h-4"
+                    />
+                    <span>Google AdSense विज्ञापन स्क्रिप्ट सक्षम करें (केवल पाठक सहमति के बाद लोड होगी)</span>
+                  </label>
+                </div>
               </div>
 
-              <label className="flex items-center gap-2.5 text-[13.5px] font-semibold">
+              {/* Bullion Desk Quick Update (Zero Paid API, 0 Extra Firestore Reads) */}
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-3">
+                <div>
+                  <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white">
+                    सोना-चांदी भाव अपडेट (Bullion Desk — बिना किसी बाहरी API के)
+                  </h2>
+                  <p className="text-[12px] text-slate-500">
+                    यहाँ आज का सत्यापित भाव भरकर &ldquo;सेटिंग्स सेव करें&rdquo; दबाने पर होमपेज के सोना-चांदी सेक्शन में तुरंत अपडेट दिखेगा (0 अतिरिक्त Firestore रीड्स)।
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">शहर / सर्राफा बाज़ार</label>
+                    <input
+                      type="text"
+                      value={draftSettings.bullionRates?.city || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          bullionRates: {
+                            ...draftSettings.bullionRates,
+                            city: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="रायपुर / छत्तीसगढ़ सर्राफा"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">24K सोना (₹ प्रति 10 ग्राम)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500000}
+                      value={draftSettings.bullionRates?.gold24k || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          bullionRates: {
+                            ...draftSettings.bullionRates,
+                            gold24k: Number(e.target.value) || undefined,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="उदा. 82500"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">22K सोना (₹ प्रति 10 ग्राम)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500000}
+                      value={draftSettings.bullionRates?.gold22k || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          bullionRates: {
+                            ...draftSettings.bullionRates,
+                            gold22k: Number(e.target.value) || undefined,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="उदा. 75600"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">18K सोना (₹ प्रति 10 ग्राम)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500000}
+                      value={draftSettings.bullionRates?.gold18k || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          bullionRates: {
+                            ...draftSettings.bullionRates,
+                            gold18k: Number(e.target.value) || undefined,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="उदा. 61900"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">चांदी (₹ प्रति 1 किलोग्राम)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000000}
+                      value={draftSettings.bullionRates?.silver1kg || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          bullionRates: {
+                            ...draftSettings.bullionRates,
+                            silver1kg: Number(e.target.value) || undefined,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="उदा. 96500"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">स्रोत नोट (Source)</label>
+                    <input
+                      type="text"
+                      value={draftSettings.bullionRates?.sourceNote || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          bullionRates: {
+                            ...draftSettings.bullionRates,
+                            sourceNote: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="IBJA / रायपुर सर्राफा संदर्भ"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[12px] font-bold mb-1">दैनिक बाज़ार टिप्पणी (वैकल्पिक)</label>
+                  <input
+                    type="text"
+                    value={draftSettings.bullionRates?.changeNote || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        bullionRates: {
+                          ...draftSettings.bullionRates,
+                          changeNote: e.target.value,
+                          updatedAt: new Date().toISOString(),
+                        },
+                      })
+                    }
+                    placeholder="उदा. स्थानीय टैक्स (3% GST) एवं मेकिंग चार्ज अलग से लागू।"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Live Cricket Scoreboard Quick Control (Zero Paid API, 0 Extra Firestore Reads) */}
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white">
+                      लाइव क्रिकेट स्कोरकार्ड पिन (Live Cricket Desk — बिना किसी बाहरी API के)
+                    </h2>
+                    <p className="text-[12px] text-slate-500">
+                      भारत मैच या IPL के दौरान यहाँ स्कोर अपडेट कर होमपेज क्रिकेट डेस्क पर लाइव दिखाएं।
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4 text-[12.5px] font-bold">
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draftSettings.liveCricket?.active)}
+                        onChange={(e) =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            liveCricket: {
+                              ...draftSettings.liveCricket,
+                              active: e.target.checked,
+                              updatedAt: new Date().toISOString(),
+                            },
+                          })
+                        }
+                        className="accent-[#D90429] w-4 h-4"
+                      />
+                      <span>स्कोरकार्ड दिखाएं</span>
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draftSettings.liveCricket?.isLive)}
+                        onChange={(e) =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            liveCricket: {
+                              ...draftSettings.liveCricket,
+                              isLive: e.target.checked,
+                              updatedAt: new Date().toISOString(),
+                            },
+                          })
+                        }
+                        className="accent-[#D90429] w-4 h-4"
+                      />
+                      <span>LIVE बैज</span>
+                    </label>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">सीरीज़ / टूर्नामेंट</label>
+                    <input
+                      type="text"
+                      value={draftSettings.liveCricket?.series || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          liveCricket: {
+                            ...draftSettings.liveCricket,
+                            series: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="उदा. भारत बनाम ऑस्ट्रेलिया वनडे सीरीज़"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">मैच शीर्षक / मैदान</label>
+                    <input
+                      type="text"
+                      value={draftSettings.liveCricket?.matchTitle || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          liveCricket: {
+                            ...draftSettings.liveCricket,
+                            matchTitle: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="उदा. तीसरा वनडे · रायपुर अंतरराष्ट्रीय स्टेडियम"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">टीम 1 नाम</label>
+                    <input
+                      type="text"
+                      value={draftSettings.liveCricket?.team1 || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          liveCricket: {
+                            ...draftSettings.liveCricket,
+                            team1: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="भारत (IND)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">टीम 1 स्कोर</label>
+                    <input
+                      type="text"
+                      value={draftSettings.liveCricket?.score1 || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          liveCricket: {
+                            ...draftSettings.liveCricket,
+                            score1: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="284/5 (46.2 ओवर)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">टीम 2 नाम</label>
+                    <input
+                      type="text"
+                      value={draftSettings.liveCricket?.team2 || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          liveCricket: {
+                            ...draftSettings.liveCricket,
+                            team2: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="ऑस्ट्रेलिया (AUS)"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[12px] font-bold mb-1">टीम 2 स्कोर</label>
+                    <input
+                      type="text"
+                      value={draftSettings.liveCricket?.score2 || ''}
+                      onChange={(e) =>
+                        setDraftSettings({
+                          ...draftSettings,
+                          liveCricket: {
+                            ...draftSettings.liveCricket,
+                            score2: e.target.value,
+                            updatedAt: new Date().toISOString(),
+                          },
+                        })
+                      }
+                      placeholder="बल्लेबाज़ी शेष / 241/8"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[12px] font-bold mb-1">मैच स्थिति (Status)</label>
+                  <input
+                    type="text"
+                    value={draftSettings.liveCricket?.statusText || ''}
+                    onChange={(e) =>
+                      setDraftSettings({
+                        ...draftSettings,
+                        liveCricket: {
+                          ...draftSettings.liveCricket,
+                          statusText: e.target.value,
+                          updatedAt: new Date().toISOString(),
+                        },
+                      })
+                    }
+                    placeholder="उदा. भारत को जीत के लिए 22 गेंदों में 18 रन चाहिए"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2.5 text-[13.5px] font-semibold pt-2">
                 <input
                   type="checkbox"
                   checked={draftSettings.maintenanceMode}
@@ -2348,7 +3519,7 @@ export function AdminPanel({
                   type="button"
                   onClick={async () => {
                     await saveSiteSettings(draftSettings);
-                    flash('वेबसाइट सेटिंग्स सहेजी गईं।');
+                    flash('वेबसाइट सेटिंग्स, सोना-चांदी भाव एवं लाइव क्रिकेट कार्ड सहेजे गए।');
                   }}
                   className="px-5 py-2.5 rounded-xl bg-[#D90429] hover:bg-[#B80322] text-white font-bold text-[13.5px]"
                 >

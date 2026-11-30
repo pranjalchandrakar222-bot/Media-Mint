@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   onSnapshot,
   query,
@@ -10,7 +11,13 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isAuthorizedAdmin,
+  OperationType,
+} from '../firebase';
 import {
   estimateFirestoreDocBytes,
   MAX_FIRESTORE_DOC_BYTES,
@@ -18,6 +25,12 @@ import {
   MAX_THUMBNAIL_INLINE_BYTES,
   resolveArticleImage,
 } from '../utils/imageCompression';
+import {
+  ensureUniqueSlug,
+  generateSeoSlug,
+  isIdLikeSlug,
+  normalizeSlug,
+} from '../utils/slugUtils';
 import {
   DEFAULT_ADS,
   DEFAULT_ARTICLES,
@@ -33,9 +46,13 @@ import type {
   Advertisement,
   Article,
   ArticleComment,
+  ArticleStatus,
   BreakingAlert,
+  BullionRates,
   Category,
   CitizenSubmission,
+  FirestoreStorageEstimate,
+  LiveCricketCard,
   MediaItem,
   NewsletterSubscriber,
   Reporter,
@@ -43,21 +60,267 @@ import type {
   UserProfile,
 } from '../types/cms';
 
+// Public localStorage TTL cache (cuts repeat visitor Firestore reads by ~90%+ on Spark Free Tier)
+const CACHE_PREFIX = 'mmn_pub_cache_v1_';
+const CACHE_TTL = {
+  articles: 15 * 60 * 1000, // 15 min
+  alerts: 5 * 60 * 1000, // 5 min
+  categories: 30 * 60 * 1000, // 30 min
+  reporters: 30 * 60 * 1000, // 30 min
+  ads: 30 * 60 * 1000, // 30 min
+  settings: 10 * 60 * 1000, // 10 min
+  comments: 10 * 60 * 1000, // 10 min
+} as const;
+
+function readPublicCache<T>(
+  key: keyof typeof CACHE_TTL,
+  allowStale = false
+): T | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(`${CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: number; data?: T };
+    if (!parsed || typeof parsed.savedAt !== 'number' || parsed.data === undefined) {
+      return null;
+    }
+    if (!allowStale && Date.now() - parsed.savedAt > CACHE_TTL[key]) {
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writePublicCache<T>(key: keyof typeof CACHE_TTL, data: T): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${CACHE_PREFIX}${key}`,
+      JSON.stringify({ savedAt: Date.now(), data })
+    );
+  } catch {
+    // Ignore localStorage quota restrictions (e.g. large payloads or private mode)
+  }
+}
+
+export function invalidatePublicCache(key?: keyof typeof CACHE_TTL): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (key) {
+      window.localStorage.removeItem(`${CACHE_PREFIX}${key}`);
+      return;
+    }
+    (Object.keys(CACHE_TTL) as Array<keyof typeof CACHE_TTL>).forEach((k) => {
+      window.localStorage.removeItem(`${CACHE_PREFIX}${k}`);
+    });
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Estimates Firestore document storage usage (MB) against the Spark Free Tier 1 GiB (1,024 MiB) limit.
+ */
+export function estimatePortalFirestoreStorage(params: {
+  articles: Article[];
+  media: MediaItem[];
+  categories: Category[];
+  reporters: Reporter[];
+  comments: ArticleComment[];
+  ads: Advertisement[];
+}): FirestoreStorageEstimate {
+  const sumBytes = (items: unknown[]) =>
+    items.reduce<number>(
+      (acc, item) =>
+        acc +
+        estimateFirestoreDocBytes((item || {}) as Record<string, unknown>) +
+        256, // Firestore document metadata/index overhead
+      0
+    );
+
+  const articlesBytes = sumBytes(params.articles);
+  const mediaBytes = sumBytes(params.media);
+  const otherBytes =
+    sumBytes(params.categories) +
+    sumBytes(params.reporters) +
+    sumBytes(params.comments) +
+    sumBytes(params.ads) +
+    16_384; // settings, breakingAlerts, users & overhead buffer
+
+  const totalBytes = articlesBytes + mediaBytes + otherBytes;
+  const toMB = (b: number) => Math.round((b / (1024 * 1024)) * 100) / 100;
+  const totalMB = toMB(totalBytes);
+  const freeTierLimitMB = 1024;
+  const remainingMB = Math.max(0, Math.round((freeTierLimitMB - totalMB) * 100) / 100);
+  const percentUsed = Math.min(100, Math.round((totalMB / freeTierLimitMB) * 1000) / 10);
+  const inlineImageArticles = params.articles.filter(
+    (a) => typeof a.imageUrl === 'string' && a.imageUrl.startsWith('data:image/')
+  ).length;
+
+  return {
+    totalBytes,
+    totalMB,
+    freeTierLimitMB,
+    remainingMB,
+    percentUsed,
+    breakdown: {
+      articlesMB: toMB(articlesBytes),
+      mediaMB: toMB(mediaBytes),
+      otherMB: toMB(otherBytes),
+    },
+    articleCount: params.articles.length,
+    mediaCount: params.media.length,
+    inlineImageArticles,
+  };
+}
+
 export function makeSafeId(prefix: string): string {
   const rand = Math.random().toString(36).replace(/[^a-z0-9]/g, '').slice(0, 8);
   return `${prefix}-${Date.now().toString(36)}-${rand}`.slice(0, 64);
 }
 
+export function generateArticleSlug(
+  title: string,
+  category: string,
+  id: string
+): string {
+  return generateSeoSlug(title, category, id);
+}
+
+/**
+ * Checks Firestore directly to verify whether a normalized slug is available
+ * for a given article ID (prevents duplicate slugs across concurrent edits).
+ */
+export async function isSlugAvailableInFirestore(
+  slug: string,
+  excludeArticleId?: string
+): Promise<{ available: boolean; conflictingId?: string }> {
+  const normalized = normalizeSlug(slug);
+  if (!normalized) return { available: false };
+  try {
+    const q = query(
+      collection(db, 'articles'),
+      where('slug', '==', normalized)
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      if (d.id !== excludeArticleId) {
+        return { available: false, conflictingId: d.id };
+      }
+    }
+    return { available: true };
+  } catch {
+    // Allow local validation fallback if offline/quota-limited
+    return { available: true };
+  }
+}
+
+/**
+ * Non-destructive admin migration utility: scans existing Firestore articles
+ * for missing or ID-like slugs (e.g. `news-mx3imoa3-...`) and updates ONLY
+ * `slug` and `updatedAt` without changing document IDs or deleting any data.
+ */
+export async function migrateMissingArticleSlugs(
+  allArticles: Article[]
+): Promise<{ scanned: number; updated: number; skipped: number; migratedIds: string[] }> {
+  const user = auth.currentUser;
+  if (!user || !isAuthorizedAdmin(user)) {
+    throw new Error('स्लग माइग्रेशन केवल सत्यापित सुपर एडमिन द्वारा चलाया जा सकता है।');
+  }
+
+  const workingList = allArticles.map((a) => ({ id: a.id, slug: a.slug }));
+  const migratedIds: string[] = [];
+  let updated = 0;
+  let skipped = 0;
+  const nowIso = new Date().toISOString();
+
+  for (const article of allArticles) {
+    const currentSlug = (article.slug || '').trim();
+    const needsUpgrade =
+      !currentSlug ||
+      isIdLikeSlug(currentSlug, article.id) ||
+      currentSlug !== normalizeSlug(currentSlug);
+
+    if (!needsUpgrade) {
+      skipped += 1;
+      continue;
+    }
+
+    const baseCandidate = generateSeoSlug(article.title, article.category, article.id);
+    const uniqueSlug = ensureUniqueSlug(baseCandidate, workingList, article.id);
+
+    if (uniqueSlug === currentSlug) {
+      skipped += 1;
+      continue;
+    }
+
+    // Update local collision map immediately so subsequent docs stay unique
+    const entry = workingList.find((w) => w.id === article.id);
+    if (entry) entry.slug = uniqueSlug;
+
+    await setDoc(
+      doc(db, 'articles', article.id),
+      { slug: uniqueSlug, updatedAt: nowIso },
+      { merge: true }
+    );
+    updated += 1;
+    migratedIds.push(article.id);
+  }
+
+  return {
+    scanned: allArticles.length,
+    updated,
+    skipped,
+    migratedIds,
+  };
+}
+
+function toSafeIsoString(value: string | undefined, fallbackIso: string): string {
+  if (!value || !value.trim()) return fallbackIso;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return fallbackIso;
+  return parsed.toISOString().slice(0, 40);
+}
+
 function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) out[k] = v;
+    if (v !== undefined && v !== null) out[k] = v;
   }
   return out as Partial<T>;
 }
 
+function mapAndSortArticles(
+  docs: Array<{ data: () => unknown }>
+): Article[] {
+  const list = docs.map((d) => {
+    const raw = d.data() as Article & Record<string, unknown>;
+    const canonicalImage = resolveArticleImage(raw);
+    return canonicalImage && canonicalImage !== raw.imageUrl
+      ? ({ ...raw, imageUrl: canonicalImage } as Article)
+      : (raw as Article);
+  });
+  const getRecencyMs = (article: Article): number => {
+    const pubMs = Date.parse(article.publishedAt) || 0;
+    const createdMs = Date.parse(article.createdAt || '') || 0;
+    if (
+      article.id.startsWith('news-') &&
+      createdMs > pubMs &&
+      createdMs - pubMs <= 14 * 3_600_000
+    ) {
+      return createdMs;
+    }
+    return pubMs || createdMs;
+  };
+  list.sort((a, b) => getRecencyMs(b) - getRecencyMs(a));
+  return list;
+}
+
 /**
- * Subscribe to published articles (public) or all articles (admin)
+ * Subscribe to published articles (public: TTL-cached one-shot fetch to save 90%+ reads)
+ * or all articles (admin: live onSnapshot backed by IndexedDB local cache).
  */
 export function subscribeArticles(
   isAdmin: boolean,
@@ -65,33 +328,53 @@ export function subscribeArticles(
   onError?: (err: Error) => void
 ) {
   const colRef = collection(db, 'articles');
-  const q = isAdmin
-    ? query(colRef)
-    : query(colRef, where('status', '==', 'published'));
+
+  if (!isAdmin) {
+    let cancelled = false;
+    const fresh = readPublicCache<Article[]>('articles', false);
+    if (fresh && fresh.length > 0) {
+      onData(fresh);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const q = query(colRef, where('status', '==', 'published'));
+    void getDocs(q)
+      .then((snap) => {
+        if (cancelled) return;
+        const list = mapAndSortArticles(snap.docs);
+        if (list.length > 0) {
+          // Strip heavy inline base64 from localStorage copy only if oversized, otherwise keep intact
+          const cacheable = list.map((a) =>
+            a.imageUrl && a.imageUrl.startsWith('data:image/') && a.imageUrl.length > 35_000
+              ? { ...a, thumbnailUrl: undefined }
+              : a
+          );
+          writePublicCache('articles', cacheable);
+        }
+        onData(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const stale = readPublicCache<Article[]>('articles', true);
+        if (stale && stale.length > 0) {
+          onData(stale);
+          return;
+        }
+        if (onError) onError(err as Error);
+        else console.warn('articles fetch:', (err as Error)?.message);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }
 
   return onSnapshot(
-    q,
+    query(colRef),
     (snap) => {
-      const list = snap.docs.map((d) => {
-        const raw = d.data() as Article & Record<string, unknown>;
-        const canonicalImage = resolveArticleImage(raw);
-        return canonicalImage && canonicalImage !== raw.imageUrl
-          ? ({ ...raw, imageUrl: canonicalImage } as Article)
-          : (raw as Article);
-      });
-      const getRecencyMs = (article: Article): number => {
-        const pubMs = Date.parse(article.publishedAt) || 0;
-        const createdMs = Date.parse(article.createdAt || '') || 0;
-        if (
-          article.id.startsWith('news-') &&
-          createdMs > pubMs &&
-          createdMs - pubMs <= 14 * 3_600_000
-        ) {
-          return createdMs;
-        }
-        return pubMs || createdMs;
-      };
-      list.sort((a, b) => getRecencyMs(b) - getRecencyMs(a));
+      const list = mapAndSortArticles(snap.docs);
       onData(list);
     },
     (err) => {
@@ -106,9 +389,37 @@ export function subscribeBreakingAlerts(
   onData: (items: BreakingAlert[]) => void
 ) {
   const colRef = collection(db, 'breakingAlerts');
-  const q = isAdmin ? query(colRef) : query(colRef, where('active', '==', true));
+  if (!isAdmin) {
+    let cancelled = false;
+    const fresh = readPublicCache<BreakingAlert[]>('alerts', false);
+    if (fresh) {
+      onData(fresh);
+      return () => {
+        cancelled = true;
+      };
+    }
+    void getDocs(query(colRef, where('active', '==', true)))
+      .then((snap) => {
+        if (cancelled) return;
+        const list = snap.docs
+          .map((d) => d.data() as BreakingAlert)
+          .sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
+        writePublicCache('alerts', list);
+        onData(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const stale = readPublicCache<BreakingAlert[]>('alerts', true);
+        if (stale) onData(stale);
+        else console.warn('breakingAlerts fetch:', (err as Error)?.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }
+
   return onSnapshot(
-    q,
+    query(colRef),
     (snap) => {
       const list = snap.docs.map((d) => d.data() as BreakingAlert);
       list.sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99));
@@ -123,9 +434,37 @@ export function subscribeCategories(
   onData: (items: Category[]) => void
 ) {
   const colRef = collection(db, 'categories');
-  const q = isAdmin ? query(colRef) : query(colRef, where('enabled', '==', true));
+  if (!isAdmin) {
+    let cancelled = false;
+    const fresh = readPublicCache<Category[]>('categories', false);
+    if (fresh && fresh.length > 0) {
+      onData(fresh);
+      return () => {
+        cancelled = true;
+      };
+    }
+    void getDocs(query(colRef, where('enabled', '==', true)))
+      .then((snap) => {
+        if (cancelled) return;
+        const list = snap.docs
+          .map((d) => d.data() as Category)
+          .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+        if (list.length > 0) writePublicCache('categories', list);
+        onData(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const stale = readPublicCache<Category[]>('categories', true);
+        if (stale && stale.length > 0) onData(stale);
+        else console.warn('categories fetch:', (err as Error)?.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }
+
   return onSnapshot(
-    q,
+    query(colRef),
     (snap) => {
       const list = snap.docs.map((d) => d.data() as Category);
       list.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
@@ -140,9 +479,35 @@ export function subscribeReporters(
   onData: (items: Reporter[]) => void
 ) {
   const colRef = collection(db, 'reporters');
-  const q = isAdmin ? query(colRef) : query(colRef, where('active', '==', true));
+  if (!isAdmin) {
+    let cancelled = false;
+    const fresh = readPublicCache<Reporter[]>('reporters', false);
+    if (fresh && fresh.length > 0) {
+      onData(fresh);
+      return () => {
+        cancelled = true;
+      };
+    }
+    void getDocs(query(colRef, where('active', '==', true)))
+      .then((snap) => {
+        if (cancelled) return;
+        const list = snap.docs.map((d) => d.data() as Reporter);
+        if (list.length > 0) writePublicCache('reporters', list);
+        onData(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const stale = readPublicCache<Reporter[]>('reporters', true);
+        if (stale && stale.length > 0) onData(stale);
+        else console.warn('reporters fetch:', (err as Error)?.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }
+
   return onSnapshot(
-    q,
+    query(colRef),
     (snap) => onData(snap.docs.map((d) => d.data() as Reporter)),
     (err) => console.warn('reporters listener:', err.message)
   );
@@ -153,9 +518,35 @@ export function subscribeAdvertisements(
   onData: (items: Advertisement[]) => void
 ) {
   const colRef = collection(db, 'advertisements');
-  const q = isAdmin ? query(colRef) : query(colRef, where('active', '==', true));
+  if (!isAdmin) {
+    let cancelled = false;
+    const fresh = readPublicCache<Advertisement[]>('ads', false);
+    if (fresh) {
+      onData(fresh);
+      return () => {
+        cancelled = true;
+      };
+    }
+    void getDocs(query(colRef, where('active', '==', true)))
+      .then((snap) => {
+        if (cancelled) return;
+        const list = snap.docs.map((d) => d.data() as Advertisement);
+        writePublicCache('ads', list);
+        onData(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const stale = readPublicCache<Advertisement[]>('ads', true);
+        if (stale) onData(stale);
+        else console.warn('advertisements fetch:', (err as Error)?.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }
+
   return onSnapshot(
-    q,
+    query(colRef),
     (snap) => onData(snap.docs.map((d) => d.data() as Advertisement)),
     (err) => console.warn('advertisements listener:', err.message)
   );
@@ -176,7 +567,39 @@ export function subscribeMedia(onData: (items: MediaItem[]) => void) {
   );
 }
 
-export function subscribeSiteSettings(onData: (settings: SiteSettings) => void) {
+export function subscribeSiteSettings(
+  onData: (settings: SiteSettings) => void,
+  isAdmin = false
+) {
+  if (!isAdmin) {
+    let cancelled = false;
+    const fresh = readPublicCache<SiteSettings>('settings', false);
+    if (fresh) {
+      onData(fresh);
+      return () => {
+        cancelled = true;
+      };
+    }
+    void getDoc(doc(db, 'settings', 'global'))
+      .then((snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          const data = snap.data() as SiteSettings;
+          writePublicCache('settings', data);
+          onData(data);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const stale = readPublicCache<SiteSettings>('settings', true);
+        if (stale) onData(stale);
+        else console.warn('settings fetch:', (err as Error)?.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }
+
   return onSnapshot(
     doc(db, 'settings', 'global'),
     (snap) => {
@@ -193,11 +616,40 @@ export function subscribeComments(
   onData: (items: ArticleComment[]) => void
 ) {
   const colRef = collection(db, 'comments');
-  const q = isAdmin
-    ? query(colRef)
-    : query(colRef, where('status', '==', 'approved'));
+  if (!isAdmin) {
+    let cancelled = false;
+    const fresh = readPublicCache<ArticleComment[]>('comments', false);
+    if (fresh) {
+      onData(fresh);
+      return () => {
+        cancelled = true;
+      };
+    }
+    void getDocs(query(colRef, where('status', '==', 'approved')))
+      .then((snap) => {
+        if (cancelled) return;
+        const list = snap.docs
+          .map((d) => d.data() as ArticleComment)
+          .sort(
+            (a, b) =>
+              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+        writePublicCache('comments', list);
+        onData(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const stale = readPublicCache<ArticleComment[]>('comments', true);
+        if (stale) onData(stale);
+        else console.warn('comments fetch:', (err as Error)?.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }
+
   return onSnapshot(
-    q,
+    query(colRef),
     (snap) => {
       const list = snap.docs.map((d) => d.data() as ArticleComment);
       list.sort(
@@ -210,8 +662,40 @@ export function subscribeComments(
   );
 }
 
-// CRUD Operations (with strict blueprint payload sanitization & handleFirestoreError)
-export async function saveArticle(article: Article): Promise<void> {
+const VALID_ARTICLE_STATUSES: ReadonlySet<ArticleStatus> = new Set([
+  'published',
+  'draft',
+  'pending',
+  'scheduled',
+]);
+
+// CRUD Operations (with strict blueprint payload sanitization, auth check & server read-back verification)
+export async function saveArticle(article: Article): Promise<Article> {
+  if (!auth.currentUser) {
+    throw new Error(
+      'आपका एडमिन सत्र सक्रिय नहीं है। कृपया अधिकृत Google खाते से पुनः लॉगिन करें।'
+    );
+  }
+  if (!isAuthorizedAdmin(auth.currentUser)) {
+    throw new Error(
+      'इस Google खाते को समाचार प्रकाशित या संपादित करने की अनुमति नहीं है। कृपया अधिकृत सुपर एडमिन खाते से लॉगिन करें।'
+    );
+  }
+
+  const safeId = (article.id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(safeId)) {
+    throw new Error('लेख की ID अमान्य है। कृपया पुनः प्रयास करें।');
+  }
+
+  const cleanTitle = (article.title || '').trim().slice(0, 240);
+  if (cleanTitle.length < 5) {
+    throw new Error('कृपया कम से कम 5 अक्षरों की समाचार हेडलाइन लिखें।');
+  }
+
+  const cleanStatus: ArticleStatus = VALID_ARTICLE_STATUSES.has(article.status)
+    ? article.status
+    : 'draft';
+
   if (
     article.imageUrl &&
     article.imageUrl.startsWith('data:image/') &&
@@ -239,49 +723,157 @@ export async function saveArticle(article: Article): Promise<void> {
       'सोशल शेयर इमेज बहुत बड़ी है। WhatsApp प्रीव्यू के लिए सार्वजनिक HTTPS इमेज URL सर्वोत्तम है।'
     );
   }
-  const cleanImageUrl = article.imageUrl?.trim() || undefined;
+
+  const nowIso = new Date().toISOString();
+  const cleanCategory =
+    (article.category || 'chhattisgarh').trim().slice(0, 64) || 'chhattisgarh';
+  const cleanSummary =
+    (article.summary || article.subheadline || cleanTitle)
+      .trim()
+      .slice(0, 500) || cleanTitle;
+  const cleanContent = (Array.isArray(article.content) ? article.content : [])
+    .map((p) => String(p || '').trim())
+    .filter(Boolean)
+    .slice(0, 60);
+  const finalContent =
+    cleanContent.length > 0 ? cleanContent : [cleanSummary];
+
+  const cleanTags = (Array.isArray(article.tags) ? article.tags : [])
+    .map((t) => String(t || '').trim().slice(0, 60))
+    .filter(Boolean)
+    .slice(0, 12);
+  const cleanReferences = (
+    Array.isArray(article.references) ? article.references : []
+  )
+    .map((r) => String(r || '').trim().slice(0, 240))
+    .filter(Boolean)
+    .slice(0, 10);
+
+  const cleanImageUrl = article.imageUrl?.trim().slice(0, 420000) || undefined;
   const cleanThumbUrl =
     article.thumbnailUrl && article.thumbnailUrl.trim() !== cleanImageUrl
-      ? article.thumbnailUrl.trim()
+      ? article.thumbnailUrl.trim().slice(0, 160000)
       : undefined;
-  const cleanSocialImageUrl = article.socialImageUrl?.trim() || undefined;
+  const cleanSocialImageUrl =
+    article.socialImageUrl?.trim().slice(0, 420000) || undefined;
+  const cleanSlug =
+    normalizeSlug(article.slug || '', 180) ||
+    generateArticleSlug(cleanTitle, cleanCategory, safeId);
+
+  const slugCheck = await isSlugAvailableInFirestore(cleanSlug, safeId);
+  if (!slugCheck.available) {
+    throw new Error(
+      `URL Slug "${cleanSlug}" पहले से किसी अन्य लेख (${slugCheck.conflictingId || 'existing'}) में उपयोग हो रहा है। कृपया एक अलग अद्वितीय (unique) स्लग चुनें।`
+    );
+  }
+
   const sanitized = stripUndefined({
-    ...article,
+    id: safeId,
+    slug: cleanSlug,
+    title: cleanTitle,
+    subheadline: (article.subheadline || '').trim().slice(0, 360) || undefined,
+    summary: cleanSummary,
+    content: finalContent,
+    category: cleanCategory,
+    subcategory: (article.subcategory || '').trim().slice(0, 80) || undefined,
+    location:
+      (article.location || 'छत्तीसगढ़').trim().slice(0, 80) || 'छत्तीसगढ़',
+    authorName:
+      (article.authorName || 'MediaMintNews डेस्क').trim().slice(0, 100) ||
+      'MediaMintNews डेस्क',
+    authorId: (article.authorId || '').trim().slice(0, 128) || undefined,
+    source: (article.source || '').trim().slice(0, 120) || undefined,
     imageUrl: cleanImageUrl,
     thumbnailUrl: cleanThumbUrl,
     socialImageUrl: cleanSocialImageUrl,
-    imageFocalPoint: article.imageFocalPoint?.trim().slice(0, 40) || undefined,
-    title: article.title.trim().slice(0, 240),
-    subheadline: (article.subheadline || '').trim().slice(0, 360),
-    summary: (article.summary || article.title).trim().slice(0, 500),
-    location: (article.location || 'छत्तीसगढ़').trim().slice(0, 80),
-    authorName: (article.authorName || 'MediaMintNews डेस्क').trim().slice(0, 100),
-    content: (article.content || []).slice(0, 60),
-    tags: (article.tags || []).slice(0, 12),
-    references: (article.references || []).slice(0, 10),
-    views: Math.max(0, Number(article.views) || 0),
-    readMinutes: Math.min(60, Math.max(1, Number(article.readMinutes) || 2)),
-    correctionNote: article.correctionNote?.trim().slice(0, 400) || undefined,
-    updatedAt: new Date().toISOString(),
-  });
+    imageFocalPoint:
+      article.imageFocalPoint?.trim().slice(0, 40) || undefined,
+    imageCaption: (article.imageCaption || '').trim().slice(0, 280) || undefined,
+    imageCredit: (article.imageCredit || '').trim().slice(0, 120) || undefined,
+    videoUrl: (article.videoUrl || '').trim().slice(0, 500) || undefined,
+    videoDuration:
+      (article.videoDuration || '').trim().slice(0, 20) || undefined,
+    tags: cleanTags,
+    references: cleanReferences,
+    factCheckVerdict:
+      (article.factCheckVerdict || '').trim().slice(0, 60) || undefined,
+    status: cleanStatus,
+    isFeatured: Boolean(article.isFeatured),
+    isBreaking: Boolean(article.isBreaking),
+    isTrending: Boolean(article.isTrending),
+    isPinned: Boolean(article.isPinned),
+    isEditorPick: Boolean(article.isEditorPick),
+    isVideo: Boolean(article.isVideo),
+    views: Math.max(0, Math.floor(Number(article.views) || 0)),
+    verifiedViews: Math.max(0, Math.floor(Number(article.verifiedViews) || 0)),
+    readMinutes: Math.min(60, Math.max(1, Math.floor(Number(article.readMinutes) || 2))),
+    seoTitle: (article.seoTitle || '').trim().slice(0, 180) || undefined,
+    seoDescription:
+      (article.seoDescription || '').trim().slice(0, 320) || undefined,
+    focusKeyword: (article.focusKeyword || '').trim().slice(0, 100) || undefined,
+    correctionNote:
+      (article.correctionNote || '').trim().slice(0, 400) || undefined,
+    publishedAt: toSafeIsoString(article.publishedAt, nowIso),
+    scheduledFor:
+      cleanStatus === 'scheduled'
+        ? toSafeIsoString(article.scheduledFor, nowIso)
+        : undefined,
+    createdAt: toSafeIsoString(article.createdAt, nowIso),
+    updatedAt: nowIso,
+  }) as Article;
 
-  const payloadBytes = estimateFirestoreDocBytes(sanitized as Record<string, unknown>);
+  const payloadBytes = estimateFirestoreDocBytes(
+    sanitized as unknown as Record<string, unknown>
+  );
   if (payloadBytes > MAX_FIRESTORE_DOC_BYTES) {
     throw new Error(
       `यह लेख दस्तावेज़ (${Math.round(payloadBytes / 1024)} KB) Firestore की सुरक्षित सीमा (${Math.round(MAX_FIRESTORE_DOC_BYTES / 1024)} KB / 1 MiB) से अधिक है। कृपया बाहरी HTTPS इमेज URL का उपयोग करें या छोटी इमेज चुनें।`
     );
   }
 
+  const docRef = doc(db, 'articles', safeId);
   try {
-    await setDoc(doc(db, 'articles', article.id), sanitized);
+    await setDoc(docRef, sanitized);
+    invalidatePublicCache('articles');
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `articles/${article.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `articles/${safeId}`);
+  }
+
+  // Server read-back verification so UI never falsely claims publication
+  try {
+    let verifySnap;
+    try {
+      verifySnap = await getDocFromServer(docRef);
+    } catch {
+      verifySnap = await getDoc(docRef);
+    }
+    if (!verifySnap.exists()) {
+      throw new Error(
+        'लेख सहेजने के बाद Firestore सर्वर सत्यापन में दस्तावेज़ नहीं मिला। कृपया इंटरनेट जांचकर पुनः प्रयास करें।'
+      );
+    }
+    const stored = verifySnap.data() as Partial<Article>;
+    if (
+      stored.id !== sanitized.id ||
+      stored.status !== sanitized.status ||
+      stored.title !== sanitized.title ||
+      !Array.isArray(stored.content) ||
+      stored.content.length === 0
+    ) {
+      throw new Error(
+        'लेख सहेजा गया लेकिन सर्वर सत्यापन में फ़ील्ड मेल नहीं खाए। कृपया पुनः सेव करें।'
+      );
+    }
+    return stored as Article;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `articles/${safeId}`);
   }
 }
 
 export async function removeArticle(articleId: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'articles', articleId));
+    invalidatePublicCache('articles');
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `articles/${articleId}`);
   }
@@ -406,16 +998,65 @@ export async function removeMediaItem(id: string): Promise<void> {
   }
 }
 
+function sanitizeBullionRates(raw?: BullionRates): BullionRates | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const clampNum = (v: unknown, max: number): number | undefined => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) return undefined;
+    return Math.min(max, Math.round(n));
+  };
+  const out = stripUndefined({
+    city: (raw.city || '').trim().slice(0, 60) || undefined,
+    gold24k: clampNum(raw.gold24k, 500000),
+    gold22k: clampNum(raw.gold22k, 500000),
+    gold18k: clampNum(raw.gold18k, 500000),
+    silver1kg: clampNum(raw.silver1kg, 1000000),
+    changeNote: (raw.changeNote || '').trim().slice(0, 160) || undefined,
+    sourceNote: (raw.sourceNote || '').trim().slice(0, 120) || undefined,
+    updatedAt: raw.updatedAt
+      ? toSafeIsoString(raw.updatedAt, new Date().toISOString())
+      : undefined,
+  }) as BullionRates;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeLiveCricket(raw?: LiveCricketCard): LiveCricketCard | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out = stripUndefined({
+    active: Boolean(raw.active),
+    isLive: Boolean(raw.isLive),
+    series: (raw.series || '').trim().slice(0, 100) || undefined,
+    matchTitle: (raw.matchTitle || '').trim().slice(0, 140) || undefined,
+    venue: (raw.venue || '').trim().slice(0, 100) || undefined,
+    team1: (raw.team1 || '').trim().slice(0, 50) || undefined,
+    score1: (raw.score1 || '').trim().slice(0, 50) || undefined,
+    team2: (raw.team2 || '').trim().slice(0, 50) || undefined,
+    score2: (raw.score2 || '').trim().slice(0, 50) || undefined,
+    statusText: (raw.statusText || '').trim().slice(0, 180) || undefined,
+    updatedAt: raw.updatedAt
+      ? toSafeIsoString(raw.updatedAt, new Date().toISOString())
+      : undefined,
+  }) as LiveCricketCard;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
+  const rawPubId = (settings.adsensePublisherId || '').trim();
+  const validPubId = /^ca-pub-\d{16}$/.test(rawPubId) ? rawPubId : '';
   const sanitized = stripUndefined({
     ...settings,
     siteName: settings.siteName.trim().slice(0, 80),
     tagline: settings.tagline.trim().slice(0, 160),
     sectionOrder: settings.sectionOrder.slice(0, 20),
     hiddenSections: (settings.hiddenSections || []).slice(0, 20),
+    adsensePublisherId: validPubId || undefined,
+    adsenseEnabled: Boolean(validPubId && settings.adsenseEnabled),
+    bullionRates: sanitizeBullionRates(settings.bullionRates),
+    liveCricket: sanitizeLiveCricket(settings.liveCricket),
   });
   try {
     await setDoc(doc(db, 'settings', 'global'), sanitized);
+    invalidatePublicCache('settings');
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'settings/global');
   }

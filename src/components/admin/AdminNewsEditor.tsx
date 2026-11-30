@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Bold,
   CheckCircle2,
+  Clock,
   Crop,
   Download,
   Eye,
@@ -15,8 +16,8 @@ import {
   Quote,
   RefreshCw,
   RotateCcw,
-  Save,
   Search,
+  Send,
   Share2,
   Smartphone,
   Sparkles,
@@ -31,7 +32,13 @@ import type {
   MediaItem,
   Reporter,
 } from '../../types/cms';
-import { makeSafeId } from '../../services/cmsService';
+import { generateArticleSlug, makeSafeId } from '../../services/cmsService';
+import {
+  ensureUniqueSlug,
+  findSlugConflict,
+  isIdLikeSlug,
+  normalizeSlug,
+} from '../../utils/slugUtils';
 import {
   getAiUnavailableNotice,
   isAiAssistantConfigured,
@@ -53,6 +60,7 @@ import type {
 
 interface AdminNewsEditorProps {
   initialArticle?: Article | null;
+  existingArticles?: Article[];
   categories: Category[];
   reporters: Reporter[];
   mediaLibrary: MediaItem[];
@@ -70,8 +78,16 @@ function toLocalDateTimeInput(iso?: string): string {
   )}T${pad(safeDate.getHours())}:${pad(safeDate.getMinutes())}`;
 }
 
+function safeDateTimeInputToIso(value: string | undefined, fallbackIso: string): string {
+  if (!value || !value.trim()) return fallbackIso;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return fallbackIso;
+  return parsed.toISOString();
+}
+
 export function AdminNewsEditor({
   initialArticle,
+  existingArticles = [],
   categories,
   reporters,
   mediaLibrary,
@@ -185,9 +201,29 @@ export function AdminNewsEditor({
   const [seoDescription, setSeoDescription] = useState(
     initialArticle?.seoDescription || ''
   );
-  const [slug, setSlug] = useState(initialArticle?.slug || '');
+  const [slug, setSlug] = useState(() => {
+    const existing = (initialArticle?.slug || '').trim();
+    if (existing && !isIdLikeSlug(existing, initialArticle?.id)) {
+      return normalizeSlug(existing, 120);
+    }
+    if (initialArticle?.title) {
+      return generateArticleSlug(
+        initialArticle.title,
+        initialArticle.category,
+        initialArticle.id
+      );
+    }
+    return existing;
+  });
+  const [isSlugManuallyEdited, setIsSlugManuallyEdited] = useState(() => {
+    const existing = (initialArticle?.slug || '').trim();
+    return Boolean(existing && !isIdLikeSlug(existing, initialArticle?.id));
+  });
   const [focusKeyword, setFocusKeyword] = useState(
     initialArticle?.focusKeyword || ''
+  );
+  const [correctionNote, setCorrectionNote] = useState(
+    initialArticle?.correctionNote || ''
   );
 
   // UI helpers
@@ -198,9 +234,70 @@ export function AdminNewsEditor({
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [aiResult, setAiResult] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savingAction, setSavingAction] = useState<ArticleStatus | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const selectedCatObj = categories.find((c) => c.slug === category);
+
+  const normalizedSlugPreview = useMemo(() => {
+    const candidate = normalizeSlug(slug, 120);
+    if (candidate) return candidate;
+    if (title.trim()) {
+      return generateArticleSlug(title.trim(), category, initialArticle?.id || '');
+    }
+    return 'new-article-slug';
+  }, [slug, title, category, initialArticle?.id]);
+
+  const slugConflictMatch = useMemo(() => {
+    const candidate = normalizeSlug(slug || normalizedSlugPreview, 120);
+    if (!candidate || candidate === 'new-article-slug') return null;
+    return findSlugConflict(candidate, existingArticles, initialArticle?.id);
+  }, [slug, normalizedSlugPreview, existingArticles, initialArticle?.id]);
+
+  const handleHeadlineChange = (nextTitle: string) => {
+    setTitle(nextTitle);
+    if (!isSlugManuallyEdited) {
+      const autoSlug = nextTitle.trim()
+        ? generateArticleSlug(nextTitle, category, initialArticle?.id || '')
+        : '';
+      setSlug(autoSlug);
+    }
+  };
+
+  const handleManualSlugChange = (rawValue: string) => {
+    setIsSlugManuallyEdited(true);
+    // Allow fluid typing of lowercase/hyphens while stripping unsafe chars immediately
+    const cleaned = rawValue
+      .toLowerCase()
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9\u0900-\u097F-]/g, '')
+      .replace(/-+/g, '-')
+      .slice(0, 120);
+    setSlug(cleaned);
+  };
+
+  const handleAutoGenerateSlug = () => {
+    const generated = generateArticleSlug(
+      title.trim() || 'news-article',
+      category,
+      initialArticle?.id || ''
+    );
+    const unique = ensureUniqueSlug(generated, existingArticles, initialArticle?.id);
+    setSlug(unique);
+    setIsSlugManuallyEdited(false);
+  };
+
+  const duplicateHeadlineMatch = useMemo(() => {
+    const normalized = title.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (normalized.length < 10) return null;
+    return (
+      existingArticles.find(
+        (a) =>
+          a.id !== initialArticle?.id &&
+          a.title.trim().toLowerCase().replace(/\s+/g, ' ') === normalized
+      ) || null
+    );
+  }, [existingArticles, initialArticle?.id, title]);
 
   const filteredMedia = useMemo(() => {
     const q = mediaSearch.trim().toLowerCase();
@@ -381,8 +478,10 @@ export function AdminNewsEditor({
   };
 
   const handleSubmit = async (targetStatus: ArticleStatus) => {
+    if (saving || uploadingImage) return;
     setErrorMsg(null);
-    if (title.trim().length < 5) {
+    const trimmedTitle = title.trim();
+    if (trimmedTitle.length < 5) {
       setErrorMsg('कृपया कम से कम 5 अक्षरों की समाचार हेडलाइन लिखें।');
       return;
     }
@@ -404,48 +503,88 @@ export function AdminNewsEditor({
       );
       return;
     }
+    if (targetStatus === 'scheduled' && !scheduledFor.trim()) {
+      setStatus('scheduled');
+      setErrorMsg(
+        'कृपया दाईं ओर "शेड्यूल समय (Schedule Date/Time)" चुनें और फिर "शेड्यूल करें" पर क्लिक करें।'
+      );
+      return;
+    }
+
+    const candidateSlug =
+      normalizeSlug(slug, 120) ||
+      generateArticleSlug(trimmedTitle, category, initialArticle?.id || '');
+    const conflict = findSlugConflict(
+      candidateSlug,
+      existingArticles,
+      initialArticle?.id
+    );
+    if (conflict) {
+      setErrorMsg(
+        `URL Slug "${candidateSlug}" पहले से किसी अन्य समाचार ("${conflict.title.slice(
+          0,
+          45
+        )}...") में उपयोग हो रहा है। कृपया स्लग बदलें या "ऑटो बनाएं" पर क्लिक करें।`
+      );
+      return;
+    }
 
     setSaving(true);
+    setSavingAction(targetStatus);
+    setStatus(targetStatus);
     try {
       const nowIso = new Date().toISOString();
       const id = initialArticle?.id || makeSafeId('news');
-      const finalSlug =
-        slug.trim() ||
-        `${category}-${id}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+      const finalSlug = candidateSlug.slice(0, 180);
+
       const contentBlocks = bodyText
         .split(/\n{2,}/)
         .map((p) => p.trim())
         .filter(Boolean);
 
+      const isTransitioningToPublish =
+        targetStatus === 'published' &&
+        initialArticle &&
+        initialArticle.status !== 'published' &&
+        !publishedAtTouchedRef.current;
+
       const parsedPublishedAt =
-        !initialArticle && !publishedAtTouchedRef.current
+        (!initialArticle && !publishedAtTouchedRef.current) ||
+        isTransitioningToPublish
           ? nowIso
-          : publishedAt
-          ? new Date(publishedAt).toISOString()
-          : initialArticle?.publishedAt || nowIso;
+          : safeDateTimeInputToIso(
+              publishedAt,
+              initialArticle?.publishedAt || nowIso
+            );
+
+      const matchedReporter = reporters.find(
+        (r) =>
+          r.name.trim().toLowerCase() === authorName.trim().toLowerCase()
+      );
 
       const article: Article = {
         id,
-        slug: finalSlug.slice(0, 180),
-        title: title.trim(),
+        slug: finalSlug,
+        title: trimmedTitle,
         subheadline: subheadline.trim(),
-        summary: (summary.trim() || subheadline.trim() || title.trim()).slice(
+        summary: (summary.trim() || subheadline.trim() || trimmedTitle).slice(
           0,
           500
         ),
         content:
           contentBlocks.length > 0
             ? contentBlocks
-            : [summary.trim() || title.trim()],
-        category,
-        subcategory: subcategory || undefined,
+            : [summary.trim() || trimmedTitle],
+        category: category.trim() || 'chhattisgarh',
+        subcategory: subcategory.trim() || undefined,
         location: location.trim() || 'महासमुंद, छत्तीसगढ़',
         authorName: authorName.trim() || 'MediaMintNews डेस्क',
+        authorId: matchedReporter?.id || initialArticle?.authorId || undefined,
         source: source.trim() || 'MediaMintNews ब्यूरो',
         imageUrl: imageUrl.trim() || undefined,
         thumbnailUrl: thumbnailUrl.trim() || undefined,
         socialImageUrl: socialImageUrl.trim() || undefined,
-        imageFocalPoint: imageFocalPoint || undefined,
+        imageFocalPoint: imageFocalPoint.trim() || undefined,
         imageCaption: imageCaption.trim() || undefined,
         imageCredit: imageCredit.trim() || undefined,
         videoUrl: videoUrl.trim() || undefined,
@@ -461,6 +600,7 @@ export function AdminNewsEditor({
           .filter(Boolean)
           .slice(0, 10),
         factCheckVerdict: factCheckVerdict.trim() || undefined,
+        correctionNote: correctionNote.trim() || undefined,
         status: targetStatus,
         isFeatured,
         isBreaking,
@@ -468,15 +608,22 @@ export function AdminNewsEditor({
         isPinned,
         isEditorPick,
         isVideo: isVideo || Boolean(videoUrl.trim()),
-        views: initialArticle?.views ?? 1,
+        views: initialArticle?.views ?? 0,
+        verifiedViews: initialArticle?.verifiedViews ?? 0,
         readMinutes,
-        seoTitle: seoTitle.trim() || title.trim().slice(0, 160),
-        seoDescription:
-          seoDescription.trim() || summary.trim().slice(0, 280),
+        seoTitle: (seoTitle.trim() || trimmedTitle).slice(0, 180),
+        seoDescription: (
+          seoDescription.trim() ||
+          summary.trim() ||
+          subheadline.trim() ||
+          trimmedTitle
+        ).slice(0, 320),
         focusKeyword: focusKeyword.trim() || undefined,
         publishedAt: parsedPublishedAt,
         scheduledFor:
-          targetStatus === 'scheduled' ? scheduledFor || nowIso : undefined,
+          targetStatus === 'scheduled'
+            ? safeDateTimeInputToIso(scheduledFor, nowIso)
+            : undefined,
         createdAt: initialArticle?.createdAt || nowIso,
         updatedAt: nowIso,
       };
@@ -486,10 +633,11 @@ export function AdminNewsEditor({
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'खबर Firestore में सेव नहीं हो सकी। पिछला डेटा सुरक्षित है।'
+          : 'खबर Firestore में सेव नहीं हो सकी। आपका लिखा गया डेटा सुरक्षित है।'
       );
     } finally {
       setSaving(false);
+      setSavingAction(null);
     }
   };
 
@@ -509,6 +657,7 @@ export function AdminNewsEditor({
           </h2>
           <p className="text-[12.5px] text-slate-500 tabular-nums">
             शब्द संख्या: {wordCount} · अनुमानित पाठ समय: {readMinutes} मिनट
+            {initialArticle ? ` · ID: ${initialArticle.id}` : ''}
           </p>
         </div>
 
@@ -518,47 +667,78 @@ export function AdminNewsEditor({
             onClick={() =>
               setPreviewMode((m) => (m === 'desktop' ? 'none' : 'desktop'))
             }
-            className={`inline-flex items-center gap-1 px-3 py-2 rounded-lg border text-[12.5px] font-bold ${
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border text-[12px] font-bold ${
               previewMode === 'desktop'
                 ? 'bg-[#0D1B3E] text-white border-[#0D1B3E]'
                 : 'border-slate-300 dark:border-slate-600 text-[#0D1B3E] dark:text-white'
             }`}
           >
-            <Monitor className="w-4 h-4" />
-            <span>डेस्कटॉप प्रीव्यू</span>
+            <Monitor className="w-3.5 h-3.5" />
+            <span>डेस्कटॉप</span>
           </button>
           <button
             type="button"
             onClick={() =>
               setPreviewMode((m) => (m === 'mobile' ? 'none' : 'mobile'))
             }
-            className={`inline-flex items-center gap-1 px-3 py-2 rounded-lg border text-[12.5px] font-bold ${
+            className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border text-[12px] font-bold ${
               previewMode === 'mobile'
                 ? 'bg-[#0D1B3E] text-white border-[#0D1B3E]'
                 : 'border-slate-300 dark:border-slate-600 text-[#0D1B3E] dark:text-white'
             }`}
           >
-            <Smartphone className="w-4 h-4" />
-            <span>मोबाइल प्रीव्यू</span>
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>मोबाइल</span>
           </button>
           <button
             type="button"
             disabled={saving || uploadingImage}
             onClick={() => void handleSubmit('draft')}
-            className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[13px] font-bold text-[#0D1B3E] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[12.5px] font-bold text-[#0D1B3E] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
           >
-            ड्राफ्ट सेव करें
+            {saving && savingAction === 'draft' ? 'सहेजा जा रहा...' : 'ड्राफ्ट सेव करें'}
           </button>
           <button
             type="button"
             disabled={saving || uploadingImage}
-            onClick={() =>
-              void handleSubmit(status === 'draft' ? 'published' : status)
-            }
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] font-bold disabled:opacity-60"
+            onClick={() => void handleSubmit('pending')}
+            className="px-3 py-2 rounded-lg border border-amber-400 text-[12.5px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-50"
           >
-            <Save className="w-4 h-4" />
-            <span>{saving ? 'Firestore में सेव हो रहा...' : 'प्रकाशित / सेव करें'}</span>
+            {saving && savingAction === 'pending'
+              ? 'भेजा जा रहा...'
+              : 'समीक्षा हेतु भेजें'}
+          </button>
+          <button
+            type="button"
+            disabled={saving || uploadingImage}
+            onClick={() => void handleSubmit('scheduled')}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#0D1B3E] dark:border-sky-400 text-[12.5px] font-bold text-[#0D1B3E] dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>
+              {saving && savingAction === 'scheduled'
+                ? 'शेड्यूल हो रहा...'
+                : 'शेड्यूल करें'}
+            </span>
+          </button>
+          <button
+            type="button"
+            disabled={saving || uploadingImage}
+            onClick={() => void handleSubmit('published')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[13px] font-bold disabled:opacity-60 shadow-xs"
+          >
+            {saving && savingAction === 'published' ? (
+              <RefreshCw className="w-4 h-4 animate-spin" />
+            ) : (
+              <Send className="w-4 h-4" />
+            )}
+            <span>
+              {saving && savingAction === 'published'
+                ? 'प्रकाशित हो रहा है...'
+                : initialArticle?.status === 'published'
+                ? 'अपडेट प्रकाशित करें'
+                : 'अभी प्रकाशित करें'}
+            </span>
           </button>
           <button
             type="button"
@@ -570,6 +750,17 @@ export function AdminNewsEditor({
           </button>
         </div>
       </div>
+
+      {duplicateHeadlineMatch && (
+        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-[12.5px] text-amber-900 dark:text-amber-200 font-semibold flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+          <span>
+            चेतावनी: समान हेडलाइन वाला एक लेख पहले से मौजूद है (ID:{' '}
+            <span className="font-mono">{duplicateHeadlineMatch.id}</span>,
+            स्थिति: {duplicateHeadlineMatch.status})। डुप्लिकेट समाचार से बचने के लिए जांचें।
+          </span>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-[13px] text-[#D90429] font-semibold flex items-start gap-2">
@@ -683,7 +874,7 @@ export function AdminNewsEditor({
               <input
                 type="text"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => handleHeadlineChange(e.target.value)}
                 placeholder="उदाहरण: महासमुंद में नए औद्योगिक पार्क की घोषणा..."
                 className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[16px] font-bold dark:text-white focus:outline-none focus:border-[#0D1B3E]"
               />
@@ -802,16 +993,49 @@ export function AdminNewsEditor({
                 />
               </div>
               <div>
-                <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  URL Slug
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300">
+                    URL Slug{' '}
+                    <span className="font-normal text-[10.5px] text-slate-400">
+                      ({isSlugManuallyEdited ? 'मैन्युअल संपादित' : 'ऑटो-सिंक'})
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAutoGenerateSlug}
+                    className="text-[11px] font-bold text-[#D90429] hover:underline"
+                  >
+                    ऑटो बनाएं
+                  </button>
+                </div>
                 <input
                   type="text"
                   value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
-                  placeholder="cg-news-headline-slug"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] font-mono dark:text-white"
+                  onChange={(e) => handleManualSlugChange(e.target.value)}
+                  onBlur={() => {
+                    if (slug.trim()) {
+                      setSlug(normalizeSlug(slug, 120));
+                    }
+                  }}
+                  placeholder="sarangarh-development-projects-106-crore-cm-vishnu-deo-sai"
+                  className={`w-full px-3 py-2 rounded-lg border ${
+                    slugConflictMatch
+                      ? 'border-[#D90429] ring-1 ring-[#D90429]'
+                      : 'border-slate-300 dark:border-slate-600'
+                  } bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] font-mono dark:text-white`}
                 />
+                {slugConflictMatch ? (
+                  <p className="mt-1 text-[11.5px] font-bold text-[#D90429] flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      यह स्लग पहले से उपयोग में है (“{slugConflictMatch.title.slice(0, 38)}...”)। कृपया अलग स्लग लिखें।
+                    </span>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-400 font-mono truncate">
+                    ✓ उपलब्ध URL: /news/{normalizedSlugPreview}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -880,8 +1104,8 @@ export function AdminNewsEditor({
                 <p className="text-[11px] font-bold text-slate-400 uppercase mb-1">
                   Google Search Preview
                 </p>
-                <p className="text-[12px] text-emerald-700 dark:text-emerald-400 truncate">
-                  https://mediamintnews.com/news/{initialArticle?.id || slug || 'new-article'}
+                <p className="text-[12px] text-emerald-700 dark:text-emerald-400 truncate font-mono">
+                  https://mediamintnews.com/news/{normalizedSlugPreview}
                 </p>
                 <p className="text-[15px] text-[#1A0DAB] dark:text-sky-400 font-semibold leading-snug mt-0.5 line-clamp-2">
                   {seoTitle || title || 'MediaMintNews — हिंदी समाचार'}
@@ -923,6 +1147,54 @@ export function AdminNewsEditor({
                     </p>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Editorial Originality & Google AdSense Content Quality Checklist */}
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 space-y-2">
+              <p className="text-[12px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>संपादकीय गुणवत्ता एवं Google AdSense चेकलिस्ट (Editorial Quality)</span>
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11.5px]">
+                {[
+                  {
+                    ok: title.trim().length >= 15,
+                    label: 'स्पष्ट मौलिक हिंदी हेडलाइन (≥15 अक्षर)',
+                  },
+                  {
+                    ok: !slugConflictMatch && normalizedSlugPreview.length >= 6 && !isIdLikeSlug(normalizedSlugPreview, initialArticle?.id),
+                    label: 'साफ़ अंग्रेज़ी SEO URL Slug (बिना डुप्लिकेट)',
+                  },
+                  {
+                    ok: wordCount >= 120,
+                    label: `पर्याप्त मौलिक विवरण (${wordCount}/120+ शब्द अनुशंसित)`,
+                  },
+                  {
+                    ok: Boolean(authorName.trim() && source.trim()),
+                    label: 'सत्यापित लेखक व समाचार स्रोत का उल्लेख',
+                  },
+                  {
+                    ok: Boolean(!imageUrl.trim() || imageCredit.trim()),
+                    label: 'फ़ीचर्ड छवि का वैध क्रेडिट / अधिकार सत्यापन',
+                  },
+                  {
+                    ok: Boolean((seoDescription.trim() || subheadline.trim() || summary.trim()).length >= 40),
+                    label: 'संक्षिप्त मेटा विवरण (Meta Description ≥40 अक्षर)',
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className={`flex items-center gap-1.5 ${
+                      item.ok
+                        ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    <span>{item.ok ? '✓' : '○'}</span>
+                    <span>{item.label}</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -1492,6 +1764,18 @@ export function AdminNewsEditor({
                 className="w-full px-3 py-2 rounded-lg border border-amber-400 bg-amber-50/40 dark:bg-amber-950/30 text-[12.5px] dark:text-white"
               />
             )}
+            <div>
+              <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                संपादकीय सुधार / अपडेट नोट (Correction Note — वैकल्पिक)
+              </label>
+              <textarea
+                rows={2}
+                value={correctionNote}
+                onChange={(e) => setCorrectionNote(e.target.value)}
+                placeholder="यदि प्रकाशित खबर में कोई सुधार या नया तथ्य जोड़ा गया है तो यहाँ लिखें..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+              />
+            </div>
           </div>
         </div>
       </div>

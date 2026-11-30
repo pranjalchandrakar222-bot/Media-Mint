@@ -15,8 +15,10 @@ const PAGE_TITLES: Record<InfoPageType, { hi: string; en: string }> = {
   privacy: { hi: 'गोपनीयता नीति', en: 'Privacy Policy' },
   terms: { hi: 'नियम एवं शर्तें', en: 'Terms & Conditions' },
   disclaimer: { hi: 'अस्वीकरण', en: 'Disclaimer' },
-  editorial: { hi: 'संपादकीय एवं फैक्ट-चेक नीति', en: 'Editorial Policy' },
-  corrections: { hi: 'सुधार नीति', en: 'Corrections Policy' },
+  editorial: { hi: 'संपादकीय नीति', en: 'Editorial Policy' },
+  'fact-check': { hi: 'फैक्ट-चेक नीति', en: 'Fact Checking Policy' },
+  corrections: { hi: 'सुधार नीति', en: 'Correction Policy' },
+  ownership: { hi: 'स्वामित्व एवं प्रकाशक जानकारी', en: 'Ownership & Publisher Information' },
   grievance: { hi: 'शिकायत निवारण', en: 'Grievance Redressal' },
   advertise: { hi: 'विज्ञापन एवं ब्रांड साझेदारी', en: 'Advertise With Us' },
 };
@@ -148,13 +150,19 @@ export function TrustInfoPage({
                 वेबसाइट पर समाचार पढ़ने के लिए लॉगिन अनिवार्य नहीं है। यदि आप बुकमार्क सहेजने, टिप्पणी करने या नागरिक रिपोर्ट भेजने हेतु Google साइन-इन चुनते हैं, तो आपका नाम, ईमेल और बुकमार्क सूची सुरक्षित Firebase प्रणाली में केवल आपकी सुविधा हेतु संग्रहीत होती है। हम आपका व्यक्तिगत डेटा किसी अनधिकृत तीसरे पक्ष को नहीं बेचते।
               </p>
               <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
-                2. कुकीज़, लोकल स्टोरेज एवं विज्ञापन
+                2. कुकीज़, लोकल स्टोरेज, एनालिटिक्स एवं विज्ञापन (Google AdSense)
               </h2>
               <p>
-                वेबसाइट डार्क मोड, फ़ॉन्ट आकार, बुकमार्क और हाल ही में पढ़े गए लेखों की सुविधा के लिए ब्राउज़र के लोकल स्टोरेज का उपयोग करती है। तृतीय-पक्ष विज्ञापन नेटवर्क (जैसे Google AdSense) प्रासंगिक विज्ञापन प्रदर्शित करने के लिए कुकीज़ का उपयोग कर सकते हैं। पाठक अपने ब्राउज़र या Google Ads Settings से विज्ञापन प्राथमिकताएँ नियंत्रित कर सकते हैं।
+                वेबसाइट डार्क मोड, फ़ॉन्ट आकार, बुकमार्क और हाल ही में पढ़े गए लेखों की सुविधा के लिए ब्राउज़र के आवश्यक लोकल स्टोरेज का उपयोग करती है। वैकल्पिक एनालिटिक्स (Google Analytics 4) और तृतीय-पक्ष विज्ञापन नेटवर्क (जैसे Google AdSense, सक्रिय होने पर) आपकी सहमति के बाद प्रासंगिक विज्ञापन एवं पठनीयता विश्लेषण के लिए कुकीज़ का उपयोग कर सकते हैं। आप फुटर में उपलब्ध <strong>“कुकी सेटिंग्स (Cookie Settings)”</strong> विकल्प से किसी भी समय अपनी सहमति बदल या वापस ले सकते हैं, तथा Google Ads Settings (https://adssettings.google.com) से व्यक्तिगत विज्ञापन नियंत्रित कर सकते हैं।
               </p>
               <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
-                3. संपर्क एवं डेटा हटाने का अनुरोध
+                3. पेज व्यू काउंटिंग एवं गैर-व्यक्तिगत डेटा
+              </h2>
+              <p>
+                समाचार पाठकों की संख्या की गणना के लिए पोर्टल बिना किसी IP पता, स्थान या व्यक्तिगत पहचान के केवल अनाम सत्र टोकन के आधार पर डुप्लिकेट-मुक्त पेज व्यू दर्ज करता है।
+              </p>
+              <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
+                4. संपर्क एवं डेटा हटाने का अनुरोध
               </h2>
               <p>
                 गोपनीयता संबंधी किसी भी प्रश्न या खाता डेटा हटाने के अनुरोध के लिए कृपया{' '}
@@ -219,6 +227,77 @@ export function TrustInfoPage({
             </>
           )}
 
+          {page === 'fact-check' && (
+            <>
+              <p>
+                <strong>{siteName}</strong> भ्रामक सूचनाओं, अफवाहों और असत्यापित वायरल दावों के विरुद्ध स्पष्ट एवं प्रमाण-आधारित फैक्ट-चेकिंग प्रक्रिया का पालन करता है।
+              </p>
+              <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
+                1. दावों का चयन एवं प्राथमिक स्रोत जांच
+              </h2>
+              <p>
+                जनहित को प्रभावित करने वाले सरकारी योजनाओं, चुनाव, स्वास्थ्य, शिक्षा, रोजगार और छत्तीसगढ़ के क्षेत्रीय विषयों से जुड़े वायरल दावों को प्राथमिकता दी जाती है। हर दावे की जांच आधिकारिक सरकारी अधिसूचना, जनसंपर्क विज्ञप्ति (DPR/PIB), सार्वजनिक अभिलेखों या संबंधित अधिकारी के बयान से की जाती है।
+              </p>
+              <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
+                2. निष्पक्षता एवं स्पष्ट निष्कर्ष (Verdict)
+              </h2>
+              <p>
+                प्रत्येक फैक्ट-चेक रिपोर्ट में मूल दावे का संदर्भ, जांच के दौरान मिले प्रमाण, आधिकारिक स्रोतों का उल्लेख तथा स्पष्ट निष्कर्ष (सत्य / भ्रामक / असत्य / आंशिक सत्य) प्रकाशित किया जाता है।
+              </p>
+              <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
+                3. फैक्ट-चेक सुझाव भेजें
+              </h2>
+              <p>
+                यदि आप किसी संदिग्ध खबर या वायरल संदेश की जांच कराना चाहते हैं, तो कृपया उसका विवरण <strong>{contactEmail}</strong> पर भेजें।
+              </p>
+            </>
+          )}
+
+          {page === 'ownership' && (
+            <>
+              <p>
+                पत्रकारिता में पारदर्शिता के तहत <strong>{siteName}</strong> अपने स्वामित्व, संपादकीय नेतृत्व और प्रकाशक से संबंधित सत्यापित विवरण सार्वजनिक रूप से प्रस्तुत करता है।
+              </p>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2 text-[14px]">
+                <p>
+                  <strong>प्रकाशन का नाम (Publication Name):</strong> {siteName}
+                </p>
+                <p>
+                  <strong>आधिकारिक डोमेन (Official Domain):</strong> https://mediamintnews.com/
+                </p>
+                <p>
+                  <strong>प्रकाशन प्रकार (Publisher Type):</strong> स्वतंत्र डिजिटल हिंदी समाचार पोर्टल (Independent Digital News Portal)
+                </p>
+                <p>
+                  <strong>संस्थापक एवं प्रधान संपादक (Founder & Editor-in-Chief):</strong> {editorName}
+                </p>
+                <p>
+                  <strong>संपादकीय क्षेत्र (Editorial Base):</strong> {officeAddress}
+                </p>
+                <p>
+                  <strong>आधिकारिक संपर्क ईमेल (Official Email):</strong>{' '}
+                  <a
+                    href={`mailto:${contactEmail}`}
+                    className="text-[#D90429] font-semibold hover:underline"
+                  >
+                    {contactEmail}
+                  </a>
+                </p>
+                {contactPhone && (
+                  <p>
+                    <strong>संपर्क फ़ोन:</strong> {contactPhone}
+                  </p>
+                )}
+              </div>
+              <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
+                संपादकीय स्वतंत्रता एवं राजस्व पारदर्शिता
+              </h2>
+              <p>
+                {siteName} किसी राजनीतिक दल या बाहरी कॉर्पोरेट समूह के नियंत्रण से स्वतंत्र डिजिटल न्यूज़ पोर्टल है। भविष्य में पोर्टल का संचालन डिजिटल विज्ञापनों (जैसे Google AdSense) एवं पारदर्शी ब्रांड साझेदारी के माध्यम से समर्थित किया जा सकता है, जो संपादकीय निर्णयों को प्रभावित नहीं करेगा।
+              </p>
+            </>
+          )}
+
           {page === 'corrections' && (
             <>
               <p>
@@ -231,7 +310,7 @@ export function TrustInfoPage({
                 प्रत्येक समाचार पृष्ठ के नीचे उपलब्ध <strong>“त्रुटि सुधार / रिपोर्ट करें”</strong> बटन का उपयोग करें या सीधे <strong>{contactEmail}</strong> पर लेख का लिंक व प्रमाणित विवरण भेजें।
               </p>
               <p>
-                संपादकीय टीम सत्यापन के बाद लेख को अपडेट करती है और प्रमुख तथ्यात्मक बदलावों में अद्यतन समय दर्ज किया जाता है।
+                संपादकीय टीम सत्यापन के बाद लेख को अपडेट करती है और प्रमुख तथ्यात्मक बदलावों में अद्यतन समय व सुधार नोट दर्ज किया जाता है।
               </p>
             </>
           )}

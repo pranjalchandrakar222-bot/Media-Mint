@@ -6,7 +6,7 @@ import {
   Play,
   Search,
 } from 'lucide-react';
-import type { Advertisement, Article, Category, LanguageMode } from '../types/cms';
+import type { Advertisement, Article, Category, LanguageMode, SiteSettings } from '../types/cms';
 import {
   formatArticleDateShort,
   formatViews,
@@ -25,6 +25,7 @@ interface CategoryArchivePageProps {
   articles: Article[];
   categories: Category[];
   ads?: Advertisement[];
+  settings?: SiteSettings;
   bookmarks: string[];
   language: LanguageMode;
   onOpenArticle: (article: Article) => void;
@@ -44,6 +45,7 @@ export function CategoryArchivePage({
   articles,
   categories,
   ads = [],
+  settings,
   bookmarks,
   language,
   onOpenArticle,
@@ -212,6 +214,7 @@ export function CategoryArchivePage({
         <TestAdSlot
           variant="leaderboard"
           ad={ads.find((a) => a.active && a.slot === 'header')}
+          settings={settings}
           fallbackIndex={3}
           sizeLabel="728×90 · Category Banner"
           onAction={onOpenAdvertise}

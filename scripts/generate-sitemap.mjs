@@ -12,10 +12,35 @@ export const PUBLIC_TRUST_SLUGS = [
   'terms',
   'disclaimer',
   'editorial-policy',
+  'fact-check-policy',
   'corrections-policy',
+  'ownership-publisher',
   'grievance',
   'advertise',
 ];
+
+export function normalizeUrlSlug(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120);
+}
+
+export function getCanonicalArticleSlug(article) {
+  if (!article) return '';
+  const slug = normalizeUrlSlug(article.slug || '');
+  if (slug && !slug.includes('/') && !slug.includes('..')) {
+    return slug;
+  }
+  const fallbackId = String(article.id || '').trim();
+  if (fallbackId && !fallbackId.includes('/') && !fallbackId.includes('..')) {
+    return fallbackId;
+  }
+  return '';
+}
 
 function escapeXml(str) {
   return String(str || '')
@@ -291,12 +316,62 @@ export async function fetchEnabledFirestoreCategories(rootDir) {
 }
 
 /**
- * Loads DEFAULT_CATEGORIES & DEFAULT_ARTICLES from seedCatalog.ts strictly as an offline fallback
+ * Fetches publicly readable active reporters (`active == true`) from Firestore REST API.
+ */
+export async function fetchActiveFirestoreReporters(rootDir) {
+  try {
+    const cfg = readFirebaseConfig(rootDir);
+    if (!cfg) return { ok: false, reporters: [] };
+
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      cfg.projectId
+    )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents:runQuery`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'reporters' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'active' },
+                op: 'EQUAL',
+                value: { booleanValue: true },
+              },
+            },
+            limit: 100,
+          },
+        }),
+      });
+      if (!res.ok) return { ok: false, reporters: [] };
+      const rows = await res.json();
+      if (!Array.isArray(rows)) return { ok: false, reporters: [] };
+
+      const reporters = rows
+        .map((row) => docToObject(row.document))
+        .filter((r) => r && typeof r.id === 'string' && r.id.trim() && r.active !== false);
+
+      return { ok: true, reporters };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return { ok: false, reporters: [] };
+  }
+}
+
+/**
+ * Loads DEFAULT_CATEGORIES, DEFAULT_ARTICLES & DEFAULT_REPORTERS from seedCatalog.ts strictly as an offline fallback
  * when Firestore cannot be reached at build time.
  */
 export async function loadSeedCatalog(rootDir) {
   const entry = path.join(rootDir, 'src/data/seedCatalog.ts');
-  if (!fs.existsSync(entry)) return { articles: [], categories: [] };
+  if (!fs.existsSync(entry)) return { articles: [], categories: [], reporters: [] };
 
   const tmpOut = path.join(rootDir, 'node_modules/.cache/mmn-seed-catalog.mjs');
   fs.mkdirSync(path.dirname(tmpOut), { recursive: true });
@@ -314,6 +389,7 @@ export async function loadSeedCatalog(rootDir) {
   return {
     articles: Array.isArray(mod.DEFAULT_ARTICLES) ? mod.DEFAULT_ARTICLES : [],
     categories: Array.isArray(mod.DEFAULT_CATEGORIES) ? mod.DEFAULT_CATEGORIES : [],
+    reporters: Array.isArray(mod.DEFAULT_REPORTERS) ? mod.DEFAULT_REPORTERS : [],
   };
 }
 
@@ -355,7 +431,68 @@ export function buildSitemapXml(entries) {
 }
 
 /**
- * Generates public/sitemap.xml and (when distDir exists) dist/sitemap.xml from live Firestore data.
+ * Builds valid Google News XML Sitemap strictly containing published articles from the last 48 hours.
+ */
+export function buildNewsSitemapXml(articles, nowMs = Date.now()) {
+  const FORTY_EIGHT_HOURS_MS = 48 * 60 * 60 * 1000;
+  const seen = new Set();
+  const lines = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">',
+  ];
+
+  let count = 0;
+  for (const article of articles) {
+    if (
+      !article ||
+      typeof article.id !== 'string' ||
+      !article.id.trim() ||
+      article.id.includes('/') ||
+      article.id.includes('..') ||
+      article.status !== 'published' ||
+      article.deleted === true
+    ) {
+      continue;
+    }
+    const pubRaw = article.publishedAt || article.createdAt || '';
+    const pubMs = Date.parse(pubRaw);
+    if (Number.isNaN(pubMs)) continue;
+    // Strict Google News 48-hour eligibility window (and never future-dated)
+    if (nowMs - pubMs > FORTY_EIGHT_HOURS_MS || pubMs > nowMs + 5 * 60 * 1000) {
+      continue;
+    }
+
+    const canonicalSlug = getCanonicalArticleSlug(article);
+    if (!canonicalSlug) continue;
+    const loc = `${CANONICAL_ORIGIN}/news/${encodeURIComponent(canonicalSlug)}`;
+    if (seen.has(loc)) continue;
+    seen.add(loc);
+
+    const pubIso = new Date(pubMs).toISOString();
+    const cleanTitle = String(article.title || '').replace(/\s+/g, ' ').trim();
+    if (!cleanTitle) continue;
+
+    lines.push('  <url>');
+    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
+    lines.push('    <news:news>');
+    lines.push('      <news:publication>');
+    lines.push('        <news:name>MediaMintNews</news:name>');
+    lines.push('        <news:language>hi</news:language>');
+    lines.push('      </news:publication>');
+    lines.push(`      <news:publication_date>${escapeXml(pubIso)}</news:publication_date>`);
+    lines.push(`      <news:title>${escapeXml(cleanTitle)}</news:title>`);
+    lines.push('    </news:news>');
+    lines.push('  </url>');
+    count += 1;
+    if (count >= 1000) break; // Google News Sitemap limit is 1,000 URLs
+  }
+
+  lines.push('</urlset>');
+  return { xml: `${lines.join('\n')}\n`, count };
+}
+
+/**
+ * Generates public/sitemap.xml, public/news-sitemap.xml and (when distDir exists) dist/ copies.
  * Uses live Firestore exclusively when reachable so deleted/drafted articles are never re-added.
  */
 export async function generateSitemap({
@@ -363,41 +500,73 @@ export async function generateSitemap({
   distDir = path.join(rootDir, 'dist'),
   articles: preloadedArticles,
   categories: preloadedCategories,
+  reporters: preloadedReporters,
   firestoreReachable,
 } = {}) {
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   let publishedArticles = preloadedArticles;
   let enabledCategories = preloadedCategories;
+  let activeReporters = preloadedReporters;
   let sourceLabel = 'firestore-live';
+  let seedCache = null;
+  const getSeed = async () => {
+    if (!seedCache) seedCache = await loadSeedCatalog(rootDir);
+    return seedCache;
+  };
 
-  if (!Array.isArray(publishedArticles) || !Array.isArray(enabledCategories)) {
-    const [fsArtRes, fsCatRes] = await Promise.all([
-      fetchPublishedFirestoreArticles(rootDir),
-      fetchEnabledFirestoreCategories(rootDir),
+  if (
+    !Array.isArray(publishedArticles) ||
+    !Array.isArray(enabledCategories) ||
+    !Array.isArray(activeReporters)
+  ) {
+    const [fsArtRes, fsCatRes, fsRepRes] = await Promise.all([
+      Array.isArray(publishedArticles)
+        ? Promise.resolve({ ok: true, articles: publishedArticles })
+        : fetchPublishedFirestoreArticles(rootDir),
+      Array.isArray(enabledCategories)
+        ? Promise.resolve({ ok: true, categories: enabledCategories })
+        : fetchEnabledFirestoreCategories(rootDir),
+      Array.isArray(activeReporters)
+        ? Promise.resolve({ ok: true, reporters: activeReporters })
+        : fetchActiveFirestoreReporters(rootDir),
     ]);
 
-    if (fsArtRes.ok && fsArtRes.articles.length > 0) {
-      publishedArticles = fsArtRes.articles;
-      sourceLabel = 'firestore-live';
-    } else {
-      const seed = await loadSeedCatalog(rootDir);
-      const snapshot = readFirestorePublishedSnapshot(rootDir);
-      const byId = new Map();
-      for (const s of seed.articles.filter((a) => a && a.status === 'published' && a.deleted !== true)) {
-        byId.set(s.id, s);
+    if (!Array.isArray(publishedArticles)) {
+      if (fsArtRes.ok && fsArtRes.articles.length > 0) {
+        publishedArticles = fsArtRes.articles;
+        sourceLabel = 'firestore-live';
+      } else {
+        const seed = await getSeed();
+        const snapshot = readFirestorePublishedSnapshot(rootDir);
+        const byId = new Map();
+        for (const s of seed.articles.filter((a) => a && a.status === 'published' && a.deleted !== true)) {
+          byId.set(s.id, s);
+        }
+        for (const c of snapshot) {
+          byId.set(c.id, c);
+        }
+        publishedArticles = Array.from(byId.values());
+        sourceLabel = snapshot.length > 0 ? 'snapshot+catalog-fallback' : 'offline-catalog-fallback';
       }
-      for (const c of snapshot) {
-        byId.set(c.id, c);
-      }
-      publishedArticles = Array.from(byId.values());
-      sourceLabel = snapshot.length > 0 ? 'snapshot+catalog-fallback' : 'offline-catalog-fallback';
     }
 
-    if (fsCatRes.ok && fsCatRes.categories.length > 0) {
-      enabledCategories = fsCatRes.categories;
-    } else {
-      const seed = await loadSeedCatalog(rootDir);
-      enabledCategories = seed.categories.filter((c) => c && c.enabled !== false);
+    if (!Array.isArray(enabledCategories)) {
+      if (fsCatRes.ok && fsCatRes.categories.length > 0) {
+        enabledCategories = fsCatRes.categories;
+      } else {
+        const seed = await getSeed();
+        enabledCategories = seed.categories.filter((c) => c && c.enabled !== false);
+      }
+    }
+
+    if (!Array.isArray(activeReporters)) {
+      if (fsRepRes.ok && fsRepRes.reporters.length > 0) {
+        activeReporters = fsRepRes.reporters;
+      } else {
+        const seed = await getSeed();
+        activeReporters = seed.reporters.filter((r) => r && r.active !== false);
+      }
     }
   } else if (firestoreReachable === false) {
     sourceLabel = 'offline-catalog-fallback';
@@ -433,6 +602,12 @@ export async function generateSitemap({
       changefreq: 'daily',
       priority: '0.8',
     },
+    {
+      loc: `${CANONICAL_ORIGIN}/rashifal`,
+      lastmod: nowIso,
+      changefreq: 'daily',
+      priority: '0.85',
+    },
   ];
 
   for (const cat of enabledCategories) {
@@ -446,10 +621,22 @@ export async function generateSitemap({
     });
   }
 
-  for (const article of sortedArticles) {
-    const safeId = String(article.id).trim();
+  for (const rep of activeReporters) {
+    const repId = String(rep?.id || '').trim();
+    if (!repId || repId.includes('/') || repId.includes('..')) continue;
     entries.push({
-      loc: `${CANONICAL_ORIGIN}/news/${encodeURIComponent(safeId)}`,
+      loc: `${CANONICAL_ORIGIN}/author/${encodeURIComponent(repId)}`,
+      lastmod: nowIso,
+      changefreq: 'weekly',
+      priority: '0.6',
+    });
+  }
+
+  for (const article of sortedArticles) {
+    const canonicalSlug = getCanonicalArticleSlug(article);
+    if (!canonicalSlug) continue;
+    entries.push({
+      loc: `${CANONICAL_ORIGIN}/news/${encodeURIComponent(canonicalSlug)}`,
       lastmod: toValidIsoDate(article.updatedAt || article.publishedAt || article.createdAt, nowIso),
       changefreq: 'daily',
       priority: article.isFeatured ? '0.9' : '0.8',
@@ -466,19 +653,26 @@ export async function generateSitemap({
   }
 
   const xml = buildSitemapXml(entries);
+  const newsSitemap = buildNewsSitemapXml(sortedArticles, nowMs);
+
   const publicDir = path.join(rootDir, 'public');
   if (fs.existsSync(publicDir)) {
     fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), xml, 'utf8');
+    fs.writeFileSync(path.join(publicDir, 'news-sitemap.xml'), newsSitemap.xml, 'utf8');
   }
   if (distDir && fs.existsSync(distDir)) {
     fs.writeFileSync(path.join(distDir, 'sitemap.xml'), xml, 'utf8');
+    fs.writeFileSync(path.join(distDir, 'news-sitemap.xml'), newsSitemap.xml, 'utf8');
   }
 
   return {
     xml,
+    newsXml: newsSitemap.xml,
     urlCount: entries.length,
+    newsUrlCount: newsSitemap.count,
     articleCount: sortedArticles.length,
     categoryCount: enabledCategories.length,
+    authorCount: activeReporters.length,
     source: sourceLabel,
   };
 }
@@ -490,7 +684,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   generateSitemap({ rootDir, distDir })
     .then((res) => {
       console.log(
-        `[generate-sitemap] Generated sitemap.xml (${res.urlCount} URLs: ${res.articleCount} published articles, ${res.categoryCount} categories, source=${res.source}).`
+        `[generate-sitemap] Generated sitemap.xml (${res.urlCount} URLs: ${res.articleCount} published articles, ${res.categoryCount} categories, ${res.authorCount} authors) & news-sitemap.xml (${res.newsUrlCount} URLs within 48h, source=${res.source}).`
       );
     })
     .catch((err) => {

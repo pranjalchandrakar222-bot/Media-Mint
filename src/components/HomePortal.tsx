@@ -41,6 +41,7 @@ import {
 import { resolveArticleThumbnail } from '../utils/imageCompression';
 import { NewsImage } from './NewsImage';
 import { TestAdSlot } from './TestAdSlot';
+import { DailyUtilityHub } from './DailyUtilityHub';
 
 interface HomePortalProps {
   articles: Article[];
@@ -54,6 +55,7 @@ interface HomePortalProps {
   onPlayVideo: (article: Article) => void;
   onOpenCitizen: () => void;
   onOpenAdvertise: () => void;
+  onOpenRashifal?: () => void;
   onSubscribeNewsletter: (email: string) => Promise<'subscribed' | 'already_subscribed'>;
 }
 
@@ -61,6 +63,7 @@ const DEFAULT_SECTION_ORDER = [
   'top_ad',
   'hero_bento',
   'category_icons',
+  'daily_utility',
   'latest_feed',
   'cg_and_video',
   'ad_banner',
@@ -351,6 +354,7 @@ export function HomePortal({
   onPlayVideo,
   onOpenCitizen,
   onOpenAdvertise,
+  onOpenRashifal,
   onSubscribeNewsletter,
 }: HomePortalProps) {
   const [slideIdx, setSlideIdx] = useState(0);
@@ -561,22 +565,41 @@ export function HomePortal({
 
   const hidden = new Set(settings.hiddenSections || []);
 
-  // Ensure legacy Firestore sectionOrder automatically includes newly added rich sections & test ad slots
+  // Ensure legacy Firestore sectionOrder automatically includes newly added sections
   const effectiveOrder = useMemo(() => {
     const saved = settings.sectionOrder || [];
     if (saved.length >= 10) {
-      const missing = DEFAULT_SECTION_ORDER.filter((k) => !saved.includes(k));
-      return [...saved, ...missing];
+      const result = [...saved];
+      if (!result.includes('daily_utility')) {
+        const catIdx = result.indexOf('category_icons');
+        if (catIdx >= 0) result.splice(catIdx + 1, 0, 'daily_utility');
+        else result.splice(Math.min(2, result.length), 0, 'daily_utility');
+      }
+      const missing = DEFAULT_SECTION_ORDER.filter((k) => !result.includes(k));
+      return [...result, ...missing];
     }
     return [...DEFAULT_SECTION_ORDER];
   }, [settings.sectionOrder]);
 
   const sectionRenderers: Record<string, () => ReactNode> = {
+    daily_utility: () => (
+      <DailyUtilityHub
+        key="daily_utility"
+        articles={articles}
+        settings={settings}
+        language={language}
+        onOpenRashifalPage={onOpenRashifal}
+        onOpenArticle={onOpenArticle}
+        onSelectCategory={onSelectCategory}
+      />
+    ),
+
     top_ad: () => (
       <section key="top_ad" aria-label="टॉप विज्ञापन">
         <TestAdSlot
           variant="leaderboard"
           ad={headerAd}
+          settings={settings}
           fallbackIndex={0}
           sizeLabel="728×90 · Top Banner"
           onAction={onOpenAdvertise}
@@ -906,6 +929,7 @@ export function HomePortal({
           <TestAdSlot
             variant="rectangle"
             ad={sidebarAd}
+            settings={settings}
             fallbackIndex={1}
             sizeLabel="300×250 · Sidebar MPU"
             onAction={onOpenAdvertise}
@@ -1156,6 +1180,7 @@ export function HomePortal({
         <TestAdSlot
           variant="billboard"
           ad={homepageAd}
+          settings={settings}
           fallbackIndex={2}
           sizeLabel="970×90 · Billboard Display"
           onAction={onOpenAdvertise}
@@ -1217,6 +1242,7 @@ export function HomePortal({
       <section key="mid_ad" aria-label="इन-फीड विज्ञापन">
         <TestAdSlot
           variant="leaderboard"
+          settings={settings}
           fallbackIndex={3}
           sizeLabel="728×90 · Mid-Feed Display"
           onAction={onOpenAdvertise}
@@ -1441,6 +1467,7 @@ export function HomePortal({
         <TestAdSlot
           variant="leaderboard"
           ad={footerAd}
+          settings={settings}
           fallbackIndex={4}
           sizeLabel="728×90 · Footer Banner"
           onAction={onOpenAdvertise}

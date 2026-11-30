@@ -26,6 +26,7 @@ import type {
   Category,
   LanguageMode,
   Reporter,
+  SiteSettings,
 } from '../types/cms';
 import {
   formatArticleDateTime,
@@ -37,6 +38,7 @@ import {
 } from '../utils/formatters';
 import { resolveArticleThumbnail } from '../utils/imageCompression';
 import { buildCanonicalUrl } from '../utils/seoManager';
+import { getArticlePath } from '../utils/slugUtils';
 import { NewsImage } from './NewsImage';
 import { TestAdSlot } from './TestAdSlot';
 
@@ -47,6 +49,7 @@ interface ArticleDetailPageProps {
   reporters?: Reporter[];
   comments: ArticleComment[];
   ads: Advertisement[];
+  settings?: SiteSettings;
   language: LanguageMode;
   currentUser: FirebaseUser | null;
   isBookmarked: boolean;
@@ -68,6 +71,7 @@ export function ArticleDetailPage({
   reporters = [],
   comments,
   ads,
+  settings,
   language,
   currentUser,
   isBookmarked,
@@ -163,6 +167,12 @@ export function ArticleDetailPage({
   const headerAd = ads.find((ad) => ad.active && ad.slot === 'header');
   const sidebarAd = ads.find((ad) => ad.active && ad.slot === 'sidebar');
   const inArticleAd = ads.find((ad) => ad.active && ad.slot === 'in-article');
+  const belowArticleAd = ads.find((ad) => ad.active && ad.slot === 'below-article');
+
+  const displayViews =
+    typeof article.verifiedViews === 'number' && article.verifiedViews > 0
+      ? article.verifiedViews
+      : article.views || 0;
 
   const handleToggleSpeech = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -186,7 +196,7 @@ export function ArticleDetailPage({
     window.speechSynthesis.speak(utterance);
   };
 
-  const shareUrl = buildCanonicalUrl(`/news/${encodeURIComponent(article.id)}`);
+  const shareUrl = buildCanonicalUrl(getArticlePath(article));
   const shareText = encodeURIComponent(`${article.title} — MediaMintNews`);
   const shareEncodedUrl = encodeURIComponent(shareUrl);
 
@@ -237,11 +247,12 @@ export function ArticleDetailPage({
           style={{ width: `${readProgress}%` }}
         />
       </div>
-      {/* Top Article Leaderboard Test Ad */}
+      {/* Top Article Leaderboard Slot (renders only when real AdSense/sponsor ad is active) */}
       <div className="mb-4">
         <TestAdSlot
           variant="leaderboard"
           ad={headerAd}
+          settings={settings}
           fallbackIndex={0}
           sizeLabel="728×90 · Article Top"
           onAction={onOpenAdvertise}
@@ -357,7 +368,7 @@ export function ArticleDetailPage({
               )}
               <span className="inline-flex items-center gap-1">
                 <Eye className="w-3.5 h-3.5" />
-                {formatViews(article.views, language)}
+                {formatViews(displayViews, language)}
               </span>
             </div>
           </div>
@@ -548,6 +559,7 @@ export function ArticleDetailPage({
                     <TestAdSlot
                       variant="in-article"
                       ad={inArticleAd}
+                      settings={settings}
                       fallbackIndex={2}
                       sizeLabel="In-Article Fluid"
                       onAction={onOpenAdvertise}
@@ -602,6 +614,17 @@ export function ArticleDetailPage({
                 <span>त्रुटि सुधार / रिपोर्ट करें</span>
               </button>
             </div>
+          </div>
+
+          {/* Below-Article Ad Slot (renders only when real AdSense/sponsor ad is active) */}
+          <div className="mt-6">
+            <TestAdSlot
+              variant="leaderboard"
+              ad={belowArticleAd}
+              settings={settings}
+              sizeLabel="Below-Article Responsive"
+              onAction={onOpenAdvertise}
+            />
           </div>
 
           {/* 29. Previous & Next Article */}
@@ -755,10 +778,11 @@ export function ArticleDetailPage({
             </div>
           </div>
 
-          {/* Managed Sidebar Test Ad (300x250 MPU) */}
+          {/* Managed Sidebar Ad (300x250 MPU) */}
           <TestAdSlot
             variant="rectangle"
             ad={sidebarAd}
+            settings={settings}
             fallbackIndex={1}
             sizeLabel="300×250 · Sidebar MPU"
             onAction={onOpenAdvertise}

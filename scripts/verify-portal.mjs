@@ -1,0 +1,272 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+const ROOT = process.cwd();
+const DIST = path.join(ROOT, 'dist');
+
+function readText(relPath) {
+  return fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+}
+
+function readDist(relPath) {
+  return fs.readFileSync(path.join(DIST, relPath), 'utf8');
+}
+
+test('dist/index.html is a clean React SPA entry with canonical URL and zero plain-text SEO dump', () => {
+  const html = readDist('index.html');
+  assert.match(html, /<div id="root"><\/div>/, 'index.html must contain clean empty #root mount');
+  assert.match(
+    html,
+    /<link rel="canonical" href="https:\/\/mediamintnews\.com\/"\s*\/>/,
+    'Homepage canonical must be https://mediamintnews.com/'
+  );
+  assert.equal(
+    (html.match(/rel="canonical"/g) || []).length,
+    1,
+    'index.html must have exactly one canonical tag'
+  );
+  assert.match(html, /property="og:site_name" content="MediaMintNews"/);
+  assert.match(html, /property="og:locale" content="hi_IN"/);
+});
+
+test('robots.txt allows public news and blocks private/admin routes and exposes both sitemaps', () => {
+  const robots = readDist('robots.txt');
+  assert.match(robots, /Disallow:\s*\/admin/);
+  assert.match(robots, /Disallow:\s*\/search/);
+  assert.match(robots, /Disallow:\s*\/bookmarks/);
+  assert.match(robots, /Sitemap:\s*https:\/\/mediamintnews\.com\/sitemap\.xml/);
+  assert.match(robots, /Sitemap:\s*https:\/\/mediamintnews\.com\/news-sitemap\.xml/);
+});
+
+test('standard sitemap.xml is valid XML with canonical URLs and no admin/private/duplicate routes', () => {
+  const xml = readDist('sitemap.xml');
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.match(xml, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"/);
+  assert.match(xml, /<loc>https:\/\/mediamintnews\.com\/<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/mediamintnews\.com\/news\//);
+  assert.match(xml, /<loc>https:\/\/mediamintnews\.com\/author\//);
+  assert.doesNotMatch(xml, /\/admin/);
+  assert.doesNotMatch(xml, /\/search<\/loc>/);
+  assert.doesNotMatch(xml, /\/bookmarks<\/loc>/);
+  assert.doesNotMatch(xml, /www\.mediamintnews\.com/);
+
+  const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(locs.length >= 20, `Expected >=20 URLs in sitemap.xml, got ${locs.length}`);
+  assert.equal(new Set(locs).size, locs.length, 'sitemap.xml must not contain duplicate <loc> entries');
+});
+
+test('Google News news-sitemap.xml uses valid news namespace, hi language, and 48-hour window', () => {
+  const xml = readDist('news-sitemap.xml');
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.match(xml, /xmlns:news="http:\/\/www\.google\.com\/schemas\/sitemap-news\/0\.9"/);
+  assert.match(xml, /<news:name>MediaMintNews<\/news:name>/);
+  assert.match(xml, /<news:language>hi<\/news:language>/);
+  assert.doesNotMatch(xml, /\/admin/);
+  assert.doesNotMatch(xml, /www\.mediamintnews\.com/);
+
+  const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.equal(new Set(locs).size, locs.length, 'news-sitemap.xml must not contain duplicate URLs');
+  const dates = [...xml.matchAll(/<news:publication_date>([^<]+)<\/news:publication_date>/g)].map(
+    (m) => Date.parse(m[1])
+  );
+  const now = Date.now();
+  const maxAgeMs = 49 * 3_600_000; // 48h window + 1h build tolerance
+  for (const ts of dates) {
+    assert.ok(!Number.isNaN(ts), 'publication_date must be valid ISO-8601');
+    assert.ok(now - ts <= maxAgeMs, `Found article older than 48h window in news-sitemap.xml`);
+  }
+});
+
+test('prerendered article HTML has unique OG, Twitter, canonical, visible semantic content, and NewsArticle JSON-LD without data: URI', () => {
+  const newsDir = path.join(DIST, 'news');
+  const files = fs.readdirSync(newsDir).filter((f) => f.endsWith('.html'));
+  assert.ok(files.length > 0, 'Expected prerendered article HTML files in dist/news');
+
+  // Pick a canonical article (not a legacy noindex redirect shell)
+  const canonicalFile = files.find((f) => {
+    const content = fs.readFileSync(path.join(newsDir, f), 'utf8');
+    return /"@type":"NewsArticle"/.test(content);
+  });
+  assert.ok(canonicalFile, 'Expected at least one canonical NewsArticle HTML file');
+
+  const sample = fs.readFileSync(path.join(newsDir, canonicalFile), 'utf8');
+  const slug = canonicalFile.replace(/\.html$/, '');
+  assert.match(
+    sample,
+    new RegExp(`<link rel="canonical" href="https://mediamintnews\\.com/news/${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`),
+    'Article canonical URL must match canonical article slug path'
+  );
+  assert.match(sample, /property="og:type" content="article"/);
+  assert.match(sample, /property="og:image" content="https:\/\/mediamintnews\.com\/|property="og:image" content="https:\/\//);
+  assert.doesNotMatch(sample, /property="og:image" content="data:/, 'og:image must never be a data: URI');
+  assert.match(sample, /name="twitter:card" content="summary_large_image"/);
+  assert.match(sample, /"@type":"NewsArticle"/);
+  assert.match(sample, /<article><h1>[\s\S]+<\/h1>/, 'Prerendered article HTML must include visible semantic <h1> inside #root');
+});
+
+test('all 9 essential Google AdSense trust & policy pages are prerendered with visible HTML and listed in sitemap.xml', () => {
+  const requiredPages = [
+    'about',
+    'contact',
+    'privacy-policy',
+    'terms',
+    'disclaimer',
+    'editorial-policy',
+    'fact-check-policy',
+    'corrections-policy',
+    'ownership-publisher',
+  ];
+  const sitemapXml = readDist('sitemap.xml');
+  for (const slug of requiredPages) {
+    const filePath = path.join(DIST, `${slug}.html`);
+    assert.ok(fs.existsSync(filePath), `Missing prerendered AdSense trust page: dist/${slug}.html`);
+    const html = fs.readFileSync(filePath, 'utf8');
+    assert.match(
+      html,
+      new RegExp(`<link rel="canonical" href="https://mediamintnews\\.com/${slug}"`),
+      `Canonical tag mismatch on dist/${slug}.html`
+    );
+    assert.match(html, /<h1>[\s\S]+<\/h1>/, `Visible heading missing on dist/${slug}.html`);
+    assert.match(
+      sitemapXml,
+      new RegExp(`<loc>https://mediamintnews\\.com/${slug}</loc>`),
+      `Missing ${slug} in sitemap.xml`
+    );
+  }
+});
+
+test('Hindi-to-English SEO slug utilities normalize, transliterate, deduplicate, and never produce ID-like slugs', async () => {
+  const { build: esbuild } = await import('esbuild');
+  const { pathToFileURL } = await import('node:url');
+  const tmpOut = path.join(ROOT, 'node_modules/.cache/mmn-slug-utils-test.mjs');
+  fs.mkdirSync(path.dirname(tmpOut), { recursive: true });
+  await esbuild({
+    entryPoints: [path.join(ROOT, 'src/utils/slugUtils.ts')],
+    outfile: tmpOut,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    logLevel: 'silent',
+  });
+  const mod = await import(`${pathToFileURL(tmpOut).href}?t=${Date.now()}`);
+
+  const generated = mod.generateSeoSlug(
+    'सारंगढ़ में 106 करोड़ के विकास कार्यों का लोकार्पण — मुख्यमंत्री विष्णु देव साय'
+  );
+  assert.match(generated, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `Invalid slug characters: ${generated}`);
+  assert.ok(generated.includes('106'), 'Expected numeric value 106 preserved in slug');
+  assert.ok(generated.includes('sarangarh'), 'Expected Hindi place name transliterated to sarangarh');
+  assert.ok(!generated.includes('--'), 'Slug must never contain duplicate hyphens');
+  assert.equal(mod.isIdLikeSlug('news-mx3imoa3-01', 'news-mx3imoa3-01'), true);
+  assert.equal(mod.isIdLikeSlug(generated, 'news-mx3imoa3-01'), false);
+
+  const unique = mod.ensureUniqueSlug('raipur-news', [
+    { id: 'a1', slug: 'raipur-news' },
+    { id: 'a2', slug: 'raipur-news-2' },
+  ]);
+  assert.equal(unique, 'raipur-news-3');
+});
+
+test('fake/test ad placeholders and dummy impressions are disabled by default for AdSense compliance', () => {
+  const seed = readText('src/data/seedCatalog.ts');
+  const adSlot = readText('src/components/TestAdSlot.tsx');
+  assert.doesNotMatch(seed, /impressions:\s*[1-9]\d*,/, 'DEFAULT_ADS must not contain fake/nonzero impressions');
+  assert.doesNotMatch(adSlot, /SAMPLE_ADS/, 'TestAdSlot must not render hardcoded sample/fake ads');
+});
+
+test('prerendered author profile page includes ProfilePage/Person JSON-LD and canonical URL', () => {
+  const authorDir = path.join(DIST, 'author');
+  const files = fs.readdirSync(authorDir).filter((f) => f.endsWith('.html'));
+  assert.ok(files.length > 0, 'Expected prerendered author HTML files in dist/author');
+  const sample = fs.readFileSync(path.join(authorDir, files[0]), 'utf8');
+  assert.match(sample, /"@type":"ProfilePage"/);
+  assert.match(sample, /"@type":"Person"/);
+  assert.match(sample, /rel="canonical" href="https:\/\/mediamintnews\.com\/author\//);
+});
+
+test('admin routes in dist and firebase.json enforce noindex and SPA routing', () => {
+  const adminHtml = readDist('admin.html');
+  assert.match(adminHtml, /name="robots" content="noindex, nofollow"/);
+  const firebaseCfg = JSON.parse(readText('firebase.json'));
+  assert.equal(firebaseCfg.hosting.public, 'dist');
+  assert.ok(
+    firebaseCfg.hosting.rewrites.some((r) => r.source === '**' && r.destination === '/index.html'),
+    'firebase.json must rewrite SPA routes to /index.html'
+  );
+  const headerSources = new Set(firebaseCfg.hosting.headers.map((h) => h.source));
+  assert.ok(headerSources.has('/sitemap.xml'));
+  assert.ok(headerSources.has('/news-sitemap.xml'));
+  assert.ok(headerSources.has('/robots.txt'));
+  assert.ok(headerSources.has('/admin{,/**}'));
+});
+
+test('firestore.rules enforces single Super Admin, default deny, real view tracking, admin-only media, moderated comments, and newsletter write-only create', () => {
+  const rules = readText('firestore.rules');
+  assert.match(rules, /allow read, write: if false;/);
+  assert.match(rules, /request\.auth\.token\.email\.lower\(\) == 'pranjalchandrakar222@gmail\.com'/);
+  assert.match(rules, /match \/media\/\{mediaId\}[\s\S]*?allow list: if isAdmin\(\);/);
+  assert.match(rules, /match \/comments\/\{commentId\}[\s\S]*?\(incoming\(\)\.status == 'pending' \|\| isAdmin\(\)\)/);
+  assert.match(rules, /match \/newsletterSubscribers\/\{subscriberId\}[\s\S]*?allow list: if isAdmin\(\);/);
+  assert.match(rules, /match \/articleViewEvents\/\{eventId\}/);
+  assert.match(rules, /'verifiedViews'/);
+  assert.match(rules, /'adsensePublisherId'/);
+  assert.match(rules, /'correctionNote'/);
+  assert.match(rules, /'bullionRates'/);
+  assert.match(rules, /'liveCricket'/);
+});
+
+test('zero-API daily Rashifal engine generates all 12 Rashis and rotates daily across IST dates', async () => {
+  const { build: esbuild } = await import('esbuild');
+  const { pathToFileURL } = await import('node:url');
+  const tmpOut = path.join(ROOT, 'node_modules/.cache/mmn-rashifal-test.mjs');
+  fs.mkdirSync(path.dirname(tmpOut), { recursive: true });
+  await esbuild({
+    entryPoints: [path.join(ROOT, 'src/data/dailyRashifal.ts')],
+    outfile: tmpOut,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    logLevel: 'silent',
+  });
+  const mod = await import(`${pathToFileURL(tmpOut).href}?t=${Date.now()}`);
+
+  const day1 = mod.getDailyRashifalForDate(new Date('2026-11-30T06:00:00Z'));
+  const day2 = mod.getDailyRashifalForDate(new Date('2026-12-01T06:00:00Z'));
+  assert.equal(day1.length, 12, 'Must generate all 12 Rashis');
+  assert.equal(day2.length, 12, 'Must generate all 12 Rashis for next day');
+  assert.notEqual(day1[0].dateKey, day2[0].dateKey, 'IST dateKey must advance next day');
+  const changedCount = day1.filter((p, i) => p.overview !== day2[i].overview || p.career !== day2[i].career).length;
+  assert.ok(changedCount >= 8, `Expected predictions to auto-rotate daily, only ${changedCount}/12 changed`);
+});
+
+test('/rashifal is prerendered with canonical SEO tags and included in sitemap.xml', () => {
+  const html = readDist('rashifal.html');
+  assert.match(html, /<link rel="canonical" href="https:\/\/mediamintnews\.com\/rashifal"/);
+  assert.match(html, /<h1>[\s\S]*दैनिक राशिफल[\s\S]*<\/h1>/);
+  const sitemapXml = readDist('sitemap.xml');
+  assert.match(sitemapXml, /<loc>https:\/\/mediamintnews\.com\/rashifal<\/loc>/);
+});
+
+test('Firestore read-quota optimizations (persistentLocalCache, public TTL cache, and analytics quota fallback) are enabled', () => {
+  const fb = readText('src/firebase.ts');
+  const cms = readText('src/services/cmsService.ts');
+  const vt = readText('src/services/viewTrackingService.ts');
+  const app = readText('src/App.tsx');
+  assert.match(fb, /persistentLocalCache/);
+  assert.match(fb, /isFirestoreQuotaError/);
+  assert.match(cms, /readPublicCache/);
+  assert.match(cms, /estimatePortalFirestoreStorage/);
+  assert.match(vt, /quotaFallback/);
+  assert.match(vt, /EVENTS_CACHE_TTL_MS/);
+  assert.match(app, /if \(authLoading\) return;/);
+});
+
+test('service worker never caches HTML, /admin, or XML sitemaps', () => {
+  const sw = readDist('sw.js');
+  assert.match(sw, /url\.pathname\.startsWith\('\/admin'\)/);
+  assert.match(sw, /url\.pathname\.endsWith\('\.xml'\)/);
+  assert.match(sw, /request\.mode === 'navigate'/);
+  assert.doesNotMatch(sw, /APP_SHELL_URLS\s*=\s*\[[^\]]*'\/index\.html'/);
+});
