@@ -31,6 +31,7 @@ export const PORTAL_IMAGES = {
   sansadPoliticalMedia: '/src/assets/images/sansad_political_media_1796050756686.jpg',
   cgPeopleChaupal: '/src/assets/images/cg_people_gram_chaupal_1796050756316.jpg',
   cgPeoplePublicLife: '/src/assets/images/cg_people_public_life_1796050759187.jpg',
+  amitShahVenugopalSplit: '/src/assets/images/amit_shah_kc_venugopal_split.jpg',
 } as const;
 
 // Fixed baseline for initial catalog articles so newly uploaded live news always ranks newer

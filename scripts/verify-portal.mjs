@@ -270,3 +270,27 @@ test('service worker never caches HTML, /admin, or XML sitemaps', () => {
   assert.match(sw, /request\.mode === 'navigate'/);
   assert.doesNotMatch(sw, /APP_SHELL_URLS\s*=\s*\[[^\]]*'\/index\.html'/);
 });
+
+test('CricTimes live cricket iframe is embedded in DailyUtilityHub and allowed by firebase.json CSP frame-src', () => {
+  const hub = readText('src/components/DailyUtilityHub.tsx');
+  assert.match(hub, /src="https:\/\/widget\.crictimes\.org\/"/);
+  const firebaseCfg = JSON.parse(readText('firebase.json'));
+  const cspHeader = firebaseCfg.hosting.headers
+    .flatMap((h) => h.headers || [])
+    .find((h) => h.key === 'Content-Security-Policy');
+  assert.ok(cspHeader, 'Expected Content-Security-Policy header in firebase.json');
+  assert.match(cspHeader.value, /frame-src[^;]*https:\/\/widget\.crictimes\.org/);
+});
+
+test('Dec 1 Nagpur Congress MP / Delimitation Bill Hindi report is prerendered with canonical slug and split photo', () => {
+  const slug = 'nagpur-congress-mp-prashant-padole-amit-shah-kc-venugopal-delimitation-bill-row';
+  const html = readDist(path.join('news', `${slug}.html`));
+  assert.match(html, new RegExp(`rel="canonical" href="https://mediamintnews\\.com/news/${slug}"`));
+  assert.match(html, /अमित शाह/);
+  assert.match(html, /किरेन रिजिजू/);
+  assert.ok(
+    fs.existsSync(path.join(DIST, 'src/assets/images/amit_shah_kc_venugopal_split.jpg')),
+    'Expected split photo copied into dist/src/assets/images/'
+  );
+});
+

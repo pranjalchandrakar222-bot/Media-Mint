@@ -468,7 +468,8 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
             s.id.startsWith('fresh-4h-') ||
             s.id.startsWith('nov30-') ||
             s.id.startsWith('nov30p2-') ||
-            s.id.startsWith('dprcg-nov30-'))
+            s.id.startsWith('dprcg-nov30-') ||
+            s.id.startsWith('dec01-'))
       ),
     ];
   } else {

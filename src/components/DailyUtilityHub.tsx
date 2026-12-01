@@ -542,16 +542,22 @@ export function DailyUtilityHub({
         </div>
       )}
 
-      {/* TAB 3: LIVE CRICKET DESK (Zero Paid API, Zero Fabricated Fake Scores) */}
+      {/* TAB 3: LIVE CRICKET DESK (Live CricTimes Scoreboard Widget + Editorial Cricket Coverage) */}
       {activeTab === 'cricket' && (
         <div className="p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[17px] sm:text-[19px] font-extrabold text-[#0D1B3E] dark:text-white">
-                क्रिकेट लाइव स्कोर एवं खेल समाचार डेस्क
-              </h2>
-              <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                ताज़ा क्रिकेट अपडेट, मैच रिपोर्ट और आधिकारिक स्कोरबोर्ड लिंक
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#D90429] text-white text-[10px] font-extrabold tracking-wide">
+                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                  LIVE SCORE
+                </span>
+                <h2 className="text-[17px] sm:text-[19px] font-extrabold text-[#0D1B3E] dark:text-white">
+                  लाइव क्रिकेट स्कोर एवं खेल समाचार डेस्क
+                </h2>
+              </div>
+              <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                ऑटो-अपडेट लाइव मैच स्कोरबोर्ड, ताज़ा क्रिकेट अपडेट और आधिकारिक मैच सेंटर
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -576,7 +582,7 @@ export function DailyUtilityHub({
             </div>
           </div>
 
-          {hasActiveCricketCard ? (
+          {hasActiveCricketCard && (
             <div className="rounded-xl bg-[#0D1B3E] text-white p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -631,16 +637,34 @@ export function DailyUtilityHub({
                 </div>
               )}
             </div>
-          ) : (
-            <div className="rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 p-4 text-[13px] text-slate-700 dark:text-slate-300">
-              <strong className="text-[#0D1B3E] dark:text-white block mb-1">
-                अभी कोई लाइव मैच पिन नहीं है — नीचे ताज़ा खेल समाचार पढ़ें
-              </strong>
-              <p className="text-[12.5px]">
-                बड़े मैचों (भारत मैच / IPL / विश्व कप) के दौरान संपादकीय डेस्क एडमिन पैनल (Settings) से सीधा लाइव स्कोरकार्ड यहाँ पिन कर सकता है। बॉल-बाय-बॉल आधिकारिक स्कोर के लिए ऊपर BCCI या ICC लिंक का उपयोग करें।
-              </p>
-            </div>
           )}
+
+          {/* Embedded Auto-Updating CricTimes Live Scoreboard Widget */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden bg-white shadow-xs">
+            <div className="bg-[#0D1B3E] px-3.5 py-2 flex items-center justify-between text-white">
+              <span className="text-[12px] font-extrabold tracking-wide flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-[#D90429] animate-pulse" />
+                लाइव क्रिकेट स्कोरबोर्ड (Auto-Updating)
+              </span>
+              <a
+                href="https://widget.crictimes.org/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[11px] font-bold text-slate-300 hover:text-white inline-flex items-center gap-1"
+              >
+                <span>फुल व्यू</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <iframe
+              src="https://widget.crictimes.org/"
+              title="लाइव क्रिकेट स्कोरबोर्ड - MediaMintNews"
+              className="w-full min-h-[450px] border-0 block bg-white"
+              frameBorder={0}
+              scrolling="yes"
+              loading="lazy"
+            />
+          </div>
 
           {cricketArticles.length > 0 && (
             <div>

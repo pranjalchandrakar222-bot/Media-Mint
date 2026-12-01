@@ -539,7 +539,8 @@ export default function App() {
           d.id.startsWith('fresh-4h-') ||
           d.id.startsWith('nov30-') ||
           d.id.startsWith('nov30p2-') ||
-          d.id.startsWith('dprcg-nov30-'))
+          d.id.startsWith('dprcg-nov30-') ||
+          d.id.startsWith('dec01-'))
     );
     if (unsyncedFreshSeed.length > 0) {
       return [...normalizedDb, ...unsyncedFreshSeed].sort(
@@ -592,7 +593,9 @@ export default function App() {
     const freshSeedAlerts = DEFAULT_BREAKING_ALERTS.filter(
       (a) =>
         !existingIds.has(a.id) &&
-        (a.id.startsWith('brk-dprcg-nov30-') || a.id.startsWith('brk-nov30p2-'))
+        (a.id.startsWith('brk-dec01-') ||
+          a.id.startsWith('brk-dprcg-nov30-') ||
+          a.id.startsWith('brk-nov30p2-'))
     );
     return freshSeedAlerts.length > 0
       ? [...freshSeedAlerts, ...dbAlerts]

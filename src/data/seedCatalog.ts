@@ -20,6 +20,7 @@ import { LATEST_NOV30_BATCH2_PART_1 } from './latestNov30Batch2Part1';
 import { LATEST_NOV30_BATCH2_PART_2 } from './latestNov30Batch2Part2';
 import { LATEST_NOV30_NEWS_PART_1 } from './latestNov30NewsPart1';
 import { LATEST_NOV30_NEWS_PART_2 } from './latestNov30NewsPart2';
+import { LATEST_DEC01_NEWS } from './latestDec01News';
 import { CG_ALL_33_DISTRICTS, CG_DISTRICTS_ARTICLES } from './cgDistrictsNews';
 
 export { PORTAL_IMAGES, CG_ALL_33_DISTRICTS };
@@ -210,6 +211,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 ];
 
 export const DEFAULT_ARTICLES: Article[] = [
+  ...LATEST_DEC01_NEWS,
   ...DPR_CG_NOV30_NEWS,
   ...LATEST_NOV30_BATCH2_PART_1,
   ...LATEST_NOV30_BATCH2_PART_2,
@@ -226,6 +228,17 @@ export const DEFAULT_ARTICLES: Article[] = [
 ].sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
 export const DEFAULT_BREAKING_ALERTS: BreakingAlert[] = [
+  {
+    id: 'brk-dec01-nagpur-mp-delimitation-row',
+    headline: 'परिसीमन विधेयक वोटिंग से पहले सियासी संग्राम: कांग्रेस का अमित शाह पर सांसद प्रशांत पडोले को नागपुर में रोकने का आरोप, के.सी. वेणुगोपाल ने संसद में उठाया मुद्दा; किरेन रिजिजू ने बताया निराधार',
+    summary: 'भंडारा-गोंदिया सांसद के सड़क हादसे के बाद अस्पताल से डिस्चार्ज व दिल्ली यात्रा को लेकर सत्तापक्ष और विपक्ष आमने-सामने।',
+    category: 'rajneeti',
+    location: 'नई दिल्ली / नागपुर',
+    articleId: 'dec01-rajneeti-nagpur-mp-amit-shah-kc-venugopal',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-01T09:45:00.000Z',
+  },
   {
     id: 'brk-dprcg-nov30-mekahara-700bed',
     headline: 'DPR छत्तीसगढ़: सीएम विष्णु देव साय ने रायपुर मेकाहारा में ₹376 करोड़ के 700 बिस्तरीय एकीकृत अस्पताल व पहले शासकीय होम्योपैथिक कॉलेज का किया शुभारंभ',
@@ -707,6 +720,16 @@ export const DEFAULT_MEDIA: MediaItem[] = [
     caption: 'भारत में फ्लेक्स-फ्यूल व ईवी वाहन',
     credit: 'MediaMintNews ऑटो',
     uploadedAt: hoursAgo(0.8),
+  },
+  {
+    id: 'media-amit-shah-venugopal-split',
+    title: 'अमित शाह और के.सी. वेणुगोपाल — संपादकीय स्प्लिट फोटो',
+    url: PORTAL_IMAGES.amitShahVenugopalSplit,
+    type: 'image',
+    altText: 'केंद्रीय गृह मंत्री अमित शाह और कांग्रेस महासचिव के.सी. वेणुगोपाल',
+    caption: 'बाएं: अमित शाह, दाएं: के.सी. वेणुगोपाल (फाइल फोटो)',
+    credit: 'Wikimedia Commons (CC BY-SA) — MediaMintNews कंपोजिट',
+    uploadedAt: '2026-12-01T09:45:00.000Z',
   },
 ];
 
