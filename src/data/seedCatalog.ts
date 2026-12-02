@@ -21,6 +21,7 @@ import { LATEST_NOV30_BATCH2_PART_2 } from './latestNov30Batch2Part2';
 import { LATEST_NOV30_NEWS_PART_1 } from './latestNov30NewsPart1';
 import { LATEST_NOV30_NEWS_PART_2 } from './latestNov30NewsPart2';
 import { LATEST_DEC01_NEWS } from './latestDec01News';
+import { LATEST_DEC02_NEWS } from './latestDec02News';
 import { CG_ALL_33_DISTRICTS, CG_DISTRICTS_ARTICLES } from './cgDistrictsNews';
 
 export { PORTAL_IMAGES, CG_ALL_33_DISTRICTS };
@@ -39,13 +40,43 @@ export const DEFAULT_CATEGORIES: Category[] = [
     enabled: true,
   },
   {
+    id: 'dpr-news',
+    slug: 'dpr-news',
+    nameHi: 'छत्तीसगढ़ DPR समाचार',
+    nameEn: 'Chhattisgarh DPR News',
+    description: 'छत्तीसगढ़ शासन, मुख्यमंत्री कार्यालय, मंत्रिमंडल निर्णय, सरकारी योजनाएं और जनसंपर्क विभाग (DPR) से जुड़े सत्यापित आधिकारिक समाचार',
+    subcategories: ['मुख्यमंत्री कार्यालय', 'कैबिनेट निर्णय', 'सरकारी योजनाएं', 'जिला प्रशासन', 'जनसंपर्क अपडेट'],
+    order: 2,
+    enabled: true,
+  },
+  {
     id: 'desh',
     slug: 'desh',
     nameHi: 'देश',
     nameEn: 'National',
     description: 'राष्ट्रीय समाचार, केंद्र सरकार, संसद और सरकारी योजनाएं',
     subcategories: ['राष्ट्रीय समाचार', 'केंद्र सरकार', 'संसद', 'सरकारी योजनाएं'],
-    order: 2,
+    order: 3,
+    enabled: true,
+  },
+  {
+    id: 'apradh',
+    slug: 'apradh',
+    nameHi: 'अपराध एवं कानून',
+    nameEn: 'Crime & Law',
+    description: 'पुलिस कार्रवाई, न्यायालयीन फैसले, कानून-व्यवस्था और जनसुरक्षा की प्रमाणिक रिपोर्टें',
+    subcategories: ['पुलिस कार्रवाई', 'हाईकोर्ट व सुप्रीम कोर्ट', 'साइबर सुरक्षा', 'जनसुरक्षा'],
+    order: 19,
+    enabled: true,
+  },
+  {
+    id: 'krishi',
+    slug: 'krishi',
+    nameHi: 'कृषि एवं किसान',
+    nameEn: 'Agriculture',
+    description: 'धान खरीदी, मंडी भाव, फसल बीमा, सिंचाई और किसानों से जुड़ी छत्तीसगढ़ व देश की प्रमुख खबरें',
+    subcategories: ['धान खरीदी', 'मंडी अपडेट', 'कृषि योजनाएं', 'मौसम व फसल'],
+    order: 20,
     enabled: true,
   },
   {
@@ -211,6 +242,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 ];
 
 export const DEFAULT_ARTICLES: Article[] = [
+  ...LATEST_DEC02_NEWS,
   ...LATEST_DEC01_NEWS,
   ...DPR_CG_NOV30_NEWS,
   ...LATEST_NOV30_BATCH2_PART_1,
@@ -228,6 +260,39 @@ export const DEFAULT_ARTICLES: Article[] = [
 ].sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
 export const DEFAULT_BREAKING_ALERTS: BreakingAlert[] = [
+  {
+    id: 'brk-dec02-lok-sabha-132-bill-passed',
+    headline: 'बड़ी खबर: लोकसभा में 132वां संविधान संशोधन और परिसीमन (द्वितीय) विधेयक 2026 पारित — 363 मतों से मिली मंजूरी, 25 वर्ष तक राज्यों का अनुपात स्थिर',
+    summary: 'लोकसभा सीट संख्या में 50% वृद्धि व 33% महिला आरक्षण को गति देने वाला विधेयक पारित; डीएमके ने किया समर्थन।',
+    category: 'rajneeti',
+    location: 'नई दिल्ली',
+    articleId: 'dec02-nat-1',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-02T03:30:00.000Z',
+  },
+  {
+    id: 'brk-dec02-bijapur-ankit-sakni-ips',
+    headline: 'छत्तीसगढ़ का गौरव: बीजापुर के अंकित सकनी ने यूपीएससी में हासिल की AIR 816, बने बस्तर संभाग के पहले आईपीएस अधिकारी',
+    summary: 'भैरमगढ़ ब्लॉक के गुदमा गांव के युवा की ऐतिहासिक सफलता पर पूरे प्रदेश में हर्ष।',
+    category: 'chhattisgarh',
+    location: 'बीजापुर / बस्तर',
+    articleId: 'dec02-dist-bijapur',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-02T03:28:00.000Z',
+  },
+  {
+    id: 'brk-dec02-cg-adivasi-reservation-protest',
+    headline: 'छत्तीसगढ़: 32% आदिवासी आरक्षण बहाली की मांग पर सर्व आदिवासी समाज का प्रदेशव्यापी आंदोलन, विधायकों के निवास के बाहर बजाया नगाड़ा',
+    summary: 'बस्तर, सरगुजा और कोरबा सहित कई जिलों में शांतिपूर्ण विरोध व ज्ञापन सौंपने का सिलसिला जारी।',
+    category: 'rajneeti',
+    location: 'रायपुर / बस्तर',
+    articleId: 'dec02-cgpol-5',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-02T03:25:00.000Z',
+  },
   {
     id: 'brk-dec01-nagpur-mp-delimitation-row',
     headline: 'परिसीमन विधेयक वोटिंग से पहले सियासी संग्राम: कांग्रेस का अमित शाह पर सांसद प्रशांत पडोले को नागपुर में रोकने का आरोप, के.सी. वेणुगोपाल ने संसद में उठाया मुद्दा; किरेन रिजिजू ने बताया निराधार',

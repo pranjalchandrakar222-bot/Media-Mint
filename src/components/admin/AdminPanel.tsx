@@ -106,6 +106,11 @@ import {
 } from '../../firebase';
 import { MediaMintLogo } from '../MediaMintLogo';
 import { AdminNewsEditor } from './AdminNewsEditor';
+import {
+  CG_DISTRICTS_META,
+  getDistrictPath,
+  matchesDistrict,
+} from '../../data/cgDistrictsMeta';
 
 interface AdminPanelProps {
   currentUser: FirebaseUser;
@@ -120,6 +125,8 @@ interface AdminPanelProps {
   settings: SiteSettings;
   onBackToSite: () => void;
   onPreviewArticle?: (article: Article) => void;
+  onArticleSaved?: (article: Article) => void;
+  onArticleDeleted?: (articleId: string) => void;
   onLogout: () => Promise<void>;
 }
 
@@ -155,6 +162,8 @@ export function AdminPanel({
   settings,
   onBackToSite,
   onPreviewArticle,
+  onArticleSaved,
+  onArticleDeleted,
   onLogout,
 }: AdminPanelProps) {
   const [tab, setTab] = useState<AdminTab>('dashboard');
@@ -342,8 +351,9 @@ export function AdminPanel({
   };
 
   const handleSaveArticle = async (article: Article) => {
-    // Verified Firestore write + server read-back confirmation
+    // Verified Firestore write + resilient read-back confirmation
     const saved = await saveArticle(article);
+    onArticleSaved?.(saved);
 
     // Non-blocking audit log & breaking alert sync so secondary writes never fail/mask publication
     void logAdminActivity(
@@ -376,11 +386,15 @@ export function AdminPanel({
     flash(
       saved.status === 'published'
         ? 'समाचार सफलतापूर्वक प्रकाशित हो गया।'
+        : saved.status === 'approved'
+        ? 'समाचार स्वीकृत (Approved) कर दिया गया है — अब प्रकाशित किया जा सकता है।'
+        : saved.status === 'ai_assisted'
+        ? 'समाचार AI Assisted ड्राफ्ट के रूप में सुरक्षित हो गया।'
         : saved.status === 'draft'
         ? 'समाचार ड्राफ्ट के रूप में सुरक्षित कर लिया गया।'
         : saved.status === 'scheduled'
         ? 'समाचार सफलतापूर्वक शेड्यूल कर दिया गया।'
-        : 'समाचार समीक्षा हेतु भेज दिया गया।'
+        : 'समाचार समीक्षा (Pending Review) हेतु भेज दिया गया।'
     );
   };
 
@@ -391,11 +405,13 @@ export function AdminPanel({
       if (!target) continue;
       if (action === 'delete') {
         await removeArticle(id);
+        onArticleDeleted?.(id);
       } else {
-        await saveArticle({
+        const updated = await saveArticle({
           ...target,
           status: action === 'publish' ? 'published' : 'draft',
         });
+        onArticleSaved?.(updated);
       }
     }
     setSelectedIds(new Set());
@@ -528,10 +544,31 @@ export function AdminPanel({
   const totalLegacyViews = articles.reduce((acc, a) => acc + (a.views || 0), 0);
   const publishedCount = articles.filter((a) => a.status === 'published').length;
   const draftCount = articles.filter((a) => a.status === 'draft').length;
+  const aiAssistedCount = articles.filter((a) => a.status === 'ai_assisted').length;
+  const pendingArticlesCount = articles.filter((a) => a.status === 'pending').length;
+  const approvedCount = articles.filter((a) => a.status === 'approved').length;
   const scheduledCount = articles.filter((a) => a.status === 'scheduled').length;
   const pendingCount =
-    articles.filter((a) => a.status === 'pending').length +
+    pendingArticlesCount +
     submissions.filter((s) => s.status === 'pending').length;
+
+  const districtCoverage = useMemo(() => {
+    const publishedOnly = articles.filter((a) => a.status === 'published');
+    return CG_DISTRICTS_META.map((dist) => ({
+      ...dist,
+      count: publishedOnly.filter((a) => matchesDistrict(a, dist)).length,
+    }));
+  }, [articles]);
+
+  const latestEditedArticles = useMemo(() => {
+    return [...articles]
+      .sort(
+        (a, b) =>
+          new Date(b.updatedAt || b.publishedAt).getTime() -
+          new Date(a.updatedAt || a.publishedAt).getTime()
+      )
+      .slice(0, 6);
+  }, [articles]);
 
   const sidebarItems: Array<{
     id: AdminTab;
@@ -825,13 +862,13 @@ export function AdminPanel({
                 {
                   label: 'प्रकाशित लेख (Published Articles)',
                   val: publishedCount.toLocaleString('en-IN'),
-                  sub: `कुल ${articles.length} · ${draftCount} ड्राफ्ट · ${scheduledCount} शेड्यूल्ड`,
+                  sub: `ड्राफ्ट: ${draftCount} · AI: ${aiAssistedCount} · स्वीकृत: ${approvedCount} · शेड्यूल्ड: ${scheduledCount}`,
                   accent: 'text-[#0D1B3E] dark:text-white',
                 },
                 {
-                  label: 'लंबित समीक्षा / मीडिया एवं उपयोगकर्ता',
+                  label: 'समीक्षा कतार (Pending Review)',
                   val: String(pendingCount),
-                  sub: `${media.length} मीडिया · ${users.length} पाठक · ${submissions.length} रिपोर्टें`,
+                  sub: `${pendingArticlesCount} लेख समीक्षाधीन · ${submissions.filter((s) => s.status === 'pending').length} नागरिक रिपोर्टें`,
                   accent: 'text-amber-600',
                 },
               ].map((kpi) => (
@@ -848,6 +885,115 @@ export function AdminPanel({
                   <p className="text-[12px] text-slate-500 mt-1">{kpi.sub}</p>
                 </div>
               ))}
+            </div>
+
+            {/* Editorial Workflow Queue + Latest Edits + 33-District Coverage Matrix */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+              <div className="xl:col-span-5 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[15px] font-extrabold text-[#0D1B3E] dark:text-white">
+                    संपादकीय वर्कफ़्लो स्थिति (Editorial Queue)
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter('all');
+                      setTab('news');
+                    }}
+                    className="text-[11.5px] font-bold text-[#D90429] hover:underline"
+                  >
+                    सभी देखें →
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {[
+                    { key: 'draft', label: 'Draft', count: draftCount, cls: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200' },
+                    { key: 'ai_assisted', label: 'AI Assisted', count: aiAssistedCount, cls: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300' },
+                    { key: 'pending', label: 'Pending', count: pendingArticlesCount, cls: 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300' },
+                    { key: 'approved', label: 'Approved', count: approvedCount, cls: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300' },
+                    { key: 'published', label: 'Published', count: publishedCount, cls: 'bg-red-50 dark:bg-red-950/40 text-[#D90429]' },
+                    { key: 'scheduled', label: 'Scheduled', count: scheduledCount, cls: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300' },
+                  ].map((st) => (
+                    <button
+                      key={st.key}
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter(st.key);
+                        setTab('news');
+                      }}
+                      className={`p-2.5 rounded-lg border border-transparent hover:border-[#0D1B3E] transition-colors ${st.cls}`}
+                    >
+                      <div className="text-[18px] font-extrabold tabular-nums">
+                        {st.count}
+                      </div>
+                      <div className="text-[11px] font-bold">{st.label}</div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
+                  <p className="text-[12px] font-extrabold text-slate-600 dark:text-slate-300 mb-2">
+                    नवीनतम संपादित लेख (Latest Edits)
+                  </p>
+                  <div className="space-y-1.5">
+                    {latestEditedArticles.map((art) => (
+                      <div
+                        key={art.id}
+                        className="flex items-center justify-between gap-2 text-[12px] py-1 border-b border-slate-100 dark:border-slate-800 last:border-0"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingArticle(art);
+                            setTab('editor');
+                          }}
+                          className="text-left font-semibold text-[#0D1B3E] dark:text-slate-100 hover:text-[#D90429] line-clamp-1 flex-1"
+                        >
+                          {art.title}
+                        </button>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10.5px] font-mono shrink-0">
+                          {art.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="xl:col-span-7 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-extrabold text-[#0D1B3E] dark:text-white">
+                    छत्तीसगढ़ 33 जिला कवरेज मैनेजर (District Coverage)
+                  </h2>
+                  <span className="text-[11.5px] font-semibold text-slate-500">
+                    सक्रिय जिले: {districtCoverage.filter((d) => d.count > 0).length} / 33
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 max-h-[260px] overflow-y-auto pr-1">
+                  {districtCoverage.map((d) => (
+                    <a
+                      key={d.slug}
+                      href={getDistrictPath(d.slug)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#D90429] text-[11.5px] transition-colors"
+                    >
+                      <span className="truncate font-semibold text-[#0D1B3E] dark:text-slate-100">
+                        {d.nameHi}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10.5px] font-bold tabular-nums shrink-0 ${
+                          d.count > 0
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        {d.count}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {articlesNeedingSlugUpgrade.length > 0 && (
@@ -1005,10 +1151,12 @@ export function AdminPanel({
                   className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[12.5px] dark:text-white"
                 >
                   <option value="all">सभी स्थिति</option>
-                  <option value="published">Published</option>
-                  <option value="draft">Draft</option>
-                  <option value="scheduled">Scheduled</option>
-                  <option value="pending">Pending</option>
+                  <option value="published">Published (प्रकाशित)</option>
+                  <option value="approved">Approved (स्वीकृत)</option>
+                  <option value="pending">Pending Review (समीक्षाधीन)</option>
+                  <option value="ai_assisted">AI Assisted (AI ड्राफ्ट)</option>
+                  <option value="draft">Draft (ड्राफ्ट)</option>
+                  <option value="scheduled">Scheduled (शेड्यूल्ड)</option>
                 </select>
                 <select
                   value={sortBy}
@@ -1160,6 +1308,10 @@ export function AdminPanel({
                           className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                             a.status === 'published'
                               ? 'bg-emerald-100 text-emerald-800'
+                              : a.status === 'approved'
+                              ? 'bg-teal-100 text-teal-800'
+                              : a.status === 'ai_assisted'
+                              ? 'bg-indigo-100 text-indigo-800'
                               : a.status === 'pending'
                               ? 'bg-amber-100 text-amber-800'
                               : 'bg-slate-200 text-slate-700'

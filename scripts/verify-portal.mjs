@@ -294,3 +294,79 @@ test('Dec 1 Nagpur Congress MP / Delimitation Bill Hindi report is prerendered w
   );
 });
 
+test('all 33 Chhattisgarh /district/{slug}.html pages are prerendered with canonical tags and valid JSON-LD', () => {
+  const districtDir = path.join(DIST, 'district');
+  assert.ok(fs.existsSync(districtDir), 'Expected dist/district directory');
+  const files = fs.readdirSync(districtDir).filter((f) => f.endsWith('.html'));
+  assert.equal(files.length, 33, `Expected exactly 33 district HTML pages, found ${files.length}`);
+
+  for (const slug of ['raipur', 'mahasamund', 'bilaspur', 'bijapur', 'durg', 'raigarh', 'korba', 'dhamtari']) {
+    const html = readDist(path.join('district', `${slug}.html`));
+    assert.match(
+      html,
+      new RegExp(`<link rel="canonical" href="https://mediamintnews\\.com/district/${slug}"`),
+      `Canonical mismatch on dist/district/${slug}.html`
+    );
+    assert.match(html, /"@type":"CollectionPage"/);
+    assert.match(html, /"@type":"BreadcrumbList"/);
+  }
+});
+
+test('Part 1 categories (dpr-news, apradh, krishi) and /admin/login noindex shell are prerendered', () => {
+  const sitemapXml = readDist('sitemap.xml');
+  for (const slug of ['dpr-news', 'apradh', 'krishi']) {
+    const html = readDist(path.join('category', `${slug}.html`));
+    assert.match(
+      html,
+      new RegExp(`<link rel="canonical" href="https://mediamintnews\\.com/category/${slug}"`)
+    );
+    assert.match(
+      sitemapXml,
+      new RegExp(`<loc>https://mediamintnews\\.com/category/${slug}</loc>`)
+    );
+  }
+  const adminLoginHtml = readDist(path.join('admin', 'login.html'));
+  assert.match(adminLoginHtml, /name="robots" content="noindex, nofollow"/);
+});
+
+test('Dec 2 verified stories are prerendered while pending editorial drafts NEVER leak to dist/news or sitemaps', () => {
+  const verifiedSlugs = [
+    'lok-sabha-passes-132nd-constitution-amendment-delimitation-bill-2026',
+    'bijapur-ankit-sakni-upsc-air-816-first-ips-officer-from-bastar-division',
+    'chhattisgarh-dharohar-portal-raipur-pilot-ai-deed-drafting-aadhaar-ekyc',
+  ];
+  for (const slug of verifiedSlugs) {
+    assert.ok(
+      fs.existsSync(path.join(DIST, 'news', `${slug}.html`)),
+      `Missing prerendered verified Dec 2 article: dist/news/${slug}.html`
+    );
+  }
+
+  const pendingSlugs = [
+    'pending-dprcg-2-december-2026-official-release-queue',
+    'pending-cg-districts-2-december-2026-bureau-queue',
+  ];
+  const sitemapXml = readDist('sitemap.xml');
+  const newsSitemapXml = readDist('news-sitemap.xml');
+  for (const pSlug of pendingSlugs) {
+    assert.equal(
+      fs.existsSync(path.join(DIST, 'news', `${pSlug}.html`)),
+      false,
+      `Pending draft ${pSlug} must NEVER be prerendered to dist/news/`
+    );
+    assert.doesNotMatch(sitemapXml, new RegExp(pSlug));
+    assert.doesNotMatch(newsSitemapXml, new RegExp(pSlug));
+  }
+});
+
+test('firestore.rules validates all 6 Part 1 editorial workflow statuses and editorial metadata fields', () => {
+  const rules = readText('firestore.rules');
+  for (const status of ['draft', 'ai_assisted', 'pending', 'approved', 'published', 'scheduled']) {
+    assert.match(rules, new RegExp(`'${status}'`), `Expected status '${status}' in firestore.rules`);
+  }
+  for (const field of ['district', 'department', 'sourceUrl', 'contentType', 'eventDate', 'correctionHistory', 'revisionHistory']) {
+    assert.match(rules, new RegExp(`'${field}'`), `Expected field '${field}' in firestore.rules`);
+  }
+});
+
+

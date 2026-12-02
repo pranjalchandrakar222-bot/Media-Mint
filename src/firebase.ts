@@ -267,6 +267,21 @@ export async function signInWithGoogle(): Promise<UserCredential | null> {
   }
 }
 
+export async function signInWithGoogleRedirect(): Promise<void> {
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+    await signInWithRedirect(auth, googleProvider);
+  } catch (err) {
+    const formatted = formatFirebaseErrorHindi(
+      err,
+      'Google रीडायरेक्ट साइन-इन शुरू नहीं हो सका। कृपया पुनः प्रयास करें।'
+    );
+    const wrapped = new Error(formatted.message) as Error & { code?: string };
+    if (formatted.code) wrapped.code = formatted.code;
+    throw wrapped;
+  }
+}
+
 export async function consumeGoogleRedirectResult(): Promise<UserCredential | null> {
   try {
     return await getRedirectResult(auth);

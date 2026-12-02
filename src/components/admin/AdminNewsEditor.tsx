@@ -7,10 +7,12 @@ import {
   Crop,
   Download,
   Eye,
+  FileText,
   Heading2,
   Heading3,
   Image as ImageIcon,
   Italic,
+  Link2,
   List,
   Monitor,
   Quote,
@@ -19,6 +21,7 @@ import {
   Search,
   Send,
   Share2,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Trash2,
@@ -27,11 +30,15 @@ import {
 } from 'lucide-react';
 import type {
   Article,
+  ArticleContentType,
+  ArticleCorrectionEntry,
+  ArticleRevisionEntry,
   ArticleStatus,
   Category,
   MediaItem,
   Reporter,
 } from '../../types/cms';
+import { CG_DISTRICTS_META } from '../../data/cgDistrictsMeta';
 import { generateArticleSlug, makeSafeId } from '../../services/cmsService';
 import {
   ensureUniqueSlug,
@@ -109,6 +116,15 @@ export function AdminNewsEditor({
   const [subcategory, setSubcategory] = useState(
     initialArticle?.subcategory || ''
   );
+  const [district, setDistrict] = useState(
+    initialArticle?.district ||
+      (initialArticle?.category === 'chhattisgarh' && initialArticle?.subcategory
+        ? initialArticle.subcategory
+        : '')
+  );
+  const [department, setDepartment] = useState(
+    initialArticle?.department || ''
+  );
   const [location, setLocation] = useState(
     initialArticle?.location || 'महासमुंद, छत्तीसगढ़'
   );
@@ -117,6 +133,20 @@ export function AdminNewsEditor({
   );
   const [source, setSource] = useState(
     initialArticle?.source || 'MediaMintNews ब्यूरो'
+  );
+  const [sourceUrl, setSourceUrl] = useState(initialArticle?.sourceUrl || '');
+  const [contentType, setContentType] = useState<ArticleContentType>(
+    initialArticle?.contentType ||
+      (initialArticle?.category === 'dpr-news'
+        ? 'dpr'
+        : initialArticle?.category === 'fact-check'
+        ? 'fact_check'
+        : initialArticle?.category === 'opinion'
+        ? 'opinion'
+        : 'news')
+  );
+  const [eventDate, setEventDate] = useState(
+    initialArticle?.eventDate || new Date().toISOString().slice(0, 10)
   );
 
   // Featured & Social Image State
@@ -170,7 +200,7 @@ export function AdminNewsEditor({
     initialArticle?.factCheckVerdict || ''
   );
   const [status, setStatus] = useState<ArticleStatus>(
-    initialArticle?.status || 'published'
+    initialArticle?.status || 'draft'
   );
   const publishedAtTouchedRef = useRef(false);
   const [publishedAt, setPublishedAt] = useState(() =>
@@ -225,6 +255,16 @@ export function AdminNewsEditor({
   const [correctionNote, setCorrectionNote] = useState(
     initialArticle?.correctionNote || ''
   );
+  const [correctionHistory, setCorrectionHistory] = useState<
+    ArticleCorrectionEntry[]
+  >(initialArticle?.correctionHistory || []);
+  const [newCorrectionEntryText, setNewCorrectionEntryText] = useState('');
+
+  // Manual Press Release / Source Import Panel (Zero auto-publish — always human-reviewed)
+  const [showSourceImporter, setShowSourceImporter] = useState(false);
+  const [rawSourceText, setRawSourceText] = useState('');
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const docFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // UI helpers
   const [previewMode, setPreviewMode] = useState<'none' | 'desktop' | 'mobile'>(
@@ -290,14 +330,108 @@ export function AdminNewsEditor({
   const duplicateHeadlineMatch = useMemo(() => {
     const normalized = title.trim().toLowerCase().replace(/\s+/g, ' ');
     if (normalized.length < 10) return null;
+    const candidateTokens = new Set(
+      normalized
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3)
+    );
     return (
-      existingArticles.find(
-        (a) =>
-          a.id !== initialArticle?.id &&
-          a.title.trim().toLowerCase().replace(/\s+/g, ' ') === normalized
-      ) || null
+      existingArticles.find((a) => {
+        if (a.id === initialArticle?.id) return false;
+        const other = a.title.trim().toLowerCase().replace(/\s+/g, ' ');
+        if (other === normalized) return true;
+        if (candidateTokens.size < 4) return false;
+        const otherTokens = new Set(
+          other
+            .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+            .split(/\s+/)
+            .filter((w) => w.length >= 3)
+        );
+        let overlap = 0;
+        for (const t of candidateTokens) {
+          if (otherTokens.has(t)) overlap++;
+        }
+        return overlap / Math.max(candidateTokens.size, otherTokens.size) >= 0.65;
+      }) || null
     );
   }, [existingArticles, initialArticle?.id, title]);
+
+  const handleUploadSourceDocument = async (file: File) => {
+    setImportNotice(null);
+    if (file.size > 1024 * 1024) {
+      setImportNotice('फ़ाइल 1 MB से छोटी होनी चाहिए (.txt या .md)।');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setRawSourceText(text.slice(0, 12000));
+      setImportNotice(`दस्तावेज़ "${file.name}" लोड किया गया (${text.length} अक्षर)। अब नीचे ड्राफ्ट तैयार करें।`);
+    } catch {
+      setImportNotice('दस्तावेज़ पढ़ा नहीं जा सका। कृपया प्लेन टेक्स्ट (.txt/.md) उपयोग करें।');
+    }
+  };
+
+  const handleImportSourceToDraft = async (useAi: boolean) => {
+    const cleanRaw = rawSourceText.trim();
+    if (cleanRaw.length < 30) {
+      setImportNotice('कृपया कम से कम 30 अक्षरों की आधिकारिक विज्ञप्ति या स्रोत सामग्री पेस्ट करें।');
+      return;
+    }
+    setImportNotice(null);
+    if (useAi && aiConfigured) {
+      setAiBusy('press_release_draft');
+      try {
+        const res = await requestAiAssist({
+          task: 'proofread',
+          title: title || 'प्रेस विज्ञप्ति संपादकीय ड्राफ्ट',
+          text: `निम्नलिखित आधिकारिक स्रोत/प्रेस विज्ञप्ति के आधार पर MediaMintNews के लिए मूल, तथ्यात्मक और निष्पक्ष हिंदी समाचार रिपोर्ट तैयार करें। किसी भी तथ्य या उद्धरण को मन से न जोड़ें और स्रोत का स्पष्ट उल्लेख करें।\n\nस्रोत लिंक: ${sourceUrl || 'उल्लिखित नहीं'}\nजिला: ${district || location}\n\nमूल सामग्री:\n${cleanRaw.slice(0, 4500)}`,
+        });
+        const generatedText = typeof res.result === 'string' ? res.result.trim() : '';
+        if (res.ok && generatedText) {
+          setBodyText(generatedText);
+          setStatus('ai_assisted');
+          setImportNotice('AI सहायता से ड्राफ्ट तैयार कर दिया गया है और स्थिति "AI Assisted" पर सेट है। प्रकाशन से पहले मानव संपादन व तथ्य-सत्यापन अनिवार्य है।');
+        } else {
+          setImportNotice(res.error || getAiUnavailableNotice());
+        }
+      } finally {
+        setAiBusy(null);
+      }
+      return;
+    }
+
+    // Structured manual editorial import (zero fabrication, sets status to draft)
+    const lines = cleanRaw
+      .split(/\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!title.trim() && lines[0]) {
+      handleHeadlineChange(lines[0].slice(0, 160));
+    }
+    const paragraphs = lines.length > 1 ? lines.slice(1) : lines;
+    setBodyText(paragraphs.join('\n\n'));
+    if (!summary.trim() && paragraphs[0]) {
+      setSummary(paragraphs[0].slice(0, 260));
+    }
+    setStatus('draft');
+    setImportNotice('स्रोत सामग्री संपादकीय ड्राफ्ट में आयात कर दी गई है। कृपया इसे मूल पत्रकारिता शैली में संपादित कर तथ्य सत्यापित करें।');
+  };
+
+  const handleAddCorrectionEntry = () => {
+    const note = newCorrectionEntryText.trim();
+    if (!note) return;
+    setCorrectionHistory((prev) => [
+      ...prev.slice(-19),
+      {
+        date: new Date().toISOString(),
+        note,
+        correctedBy: authorName.trim() || 'MediaMintNews डेस्क',
+      },
+    ]);
+    if (!correctionNote.trim()) setCorrectionNote(note);
+    setNewCorrectionEntryText('');
+  };
 
   const filteredMedia = useMemo(() => {
     const q = mediaSearch.trim().toLowerCase();
@@ -562,6 +696,27 @@ export function AdminNewsEditor({
           r.name.trim().toLowerCase() === authorName.trim().toLowerCase()
       );
 
+      const nextRevision: ArticleRevisionEntry = {
+        updatedAt: nowIso,
+        editor: authorName.trim() || 'MediaMintNews डेस्क',
+        summary: initialArticle
+          ? `स्थिति: ${targetStatus} · संपादकीय अपडेट`
+          : `नया लेख बनाया गया (${targetStatus})`,
+      };
+      const mergedRevisions = [
+        ...(initialArticle?.revisionHistory || []),
+        nextRevision,
+      ].slice(-20);
+
+      const finalReferences = referencesText
+        .split(',')
+        .map((r) => r.trim())
+        .filter(Boolean)
+        .slice(0, 10);
+      if (sourceUrl.trim() && !finalReferences.includes(sourceUrl.trim())) {
+        finalReferences.unshift(sourceUrl.trim());
+      }
+
       const article: Article = {
         id,
         slug: finalSlug,
@@ -576,11 +731,16 @@ export function AdminNewsEditor({
             ? contentBlocks
             : [summary.trim() || trimmedTitle],
         category: category.trim() || 'chhattisgarh',
-        subcategory: subcategory.trim() || undefined,
-        location: location.trim() || 'महासमुंद, छत्तीसगढ़',
+        subcategory: (subcategory.trim() || district.trim()) || undefined,
+        district: district.trim() || undefined,
+        department: department.trim() || undefined,
+        location: location.trim() || (district.trim() ? `${district.trim()}, छत्तीसगढ़` : 'छत्तीसगढ़'),
         authorName: authorName.trim() || 'MediaMintNews डेस्क',
         authorId: matchedReporter?.id || initialArticle?.authorId || undefined,
         source: source.trim() || 'MediaMintNews ब्यूरो',
+        sourceUrl: sourceUrl.trim() || undefined,
+        contentType,
+        eventDate: eventDate.trim() || undefined,
         imageUrl: imageUrl.trim() || undefined,
         thumbnailUrl: thumbnailUrl.trim() || undefined,
         socialImageUrl: socialImageUrl.trim() || undefined,
@@ -594,13 +754,12 @@ export function AdminNewsEditor({
           .map((t) => t.trim())
           .filter(Boolean)
           .slice(0, 12),
-        references: referencesText
-          .split(',')
-          .map((r) => r.trim())
-          .filter(Boolean)
-          .slice(0, 10),
+        references: finalReferences.slice(0, 10),
         factCheckVerdict: factCheckVerdict.trim() || undefined,
         correctionNote: correctionNote.trim() || undefined,
+        correctionHistory:
+          correctionHistory.length > 0 ? correctionHistory : undefined,
+        revisionHistory: mergedRevisions,
         status: targetStatus,
         isFeatured,
         isBreaking,
@@ -694,31 +853,50 @@ export function AdminNewsEditor({
             type="button"
             disabled={saving || uploadingImage}
             onClick={() => void handleSubmit('draft')}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[12.5px] font-bold text-[#0D1B3E] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+            className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-[12px] font-bold text-[#0D1B3E] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
           >
-            {saving && savingAction === 'draft' ? 'सहेजा जा रहा...' : 'ड्राफ्ट सेव करें'}
+            {saving && savingAction === 'draft' ? 'सहेजा जा रहा...' : 'ड्राफ्ट'}
+          </button>
+          <button
+            type="button"
+            disabled={saving || uploadingImage}
+            onClick={() => void handleSubmit('ai_assisted')}
+            className="px-2.5 py-2 rounded-lg border border-indigo-300 dark:border-indigo-700 text-[12px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50"
+          >
+            {saving && savingAction === 'ai_assisted' ? 'सहेजा जा रहा...' : 'AI Assisted'}
           </button>
           <button
             type="button"
             disabled={saving || uploadingImage}
             onClick={() => void handleSubmit('pending')}
-            className="px-3 py-2 rounded-lg border border-amber-400 text-[12.5px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-50"
+            className="px-2.5 py-2 rounded-lg border border-amber-400 text-[12px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-50"
           >
             {saving && savingAction === 'pending'
               ? 'भेजा जा रहा...'
-              : 'समीक्षा हेतु भेजें'}
+              : 'समीक्षा (Pending)'}
+          </button>
+          <button
+            type="button"
+            disabled={saving || uploadingImage}
+            onClick={() => void handleSubmit('approved')}
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-emerald-500 text-[12px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-50"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>
+              {saving && savingAction === 'approved' ? 'स्वीकृत हो रहा...' : 'स्वीकृत (Approve)'}
+            </span>
           </button>
           <button
             type="button"
             disabled={saving || uploadingImage}
             onClick={() => void handleSubmit('scheduled')}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-[#0D1B3E] dark:border-sky-400 text-[12.5px] font-bold text-[#0D1B3E] dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[#0D1B3E] dark:border-sky-400 text-[12px] font-bold text-[#0D1B3E] dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
           >
             <Clock className="w-3.5 h-3.5" />
             <span>
               {saving && savingAction === 'scheduled'
                 ? 'शेड्यूल हो रहा...'
-                : 'शेड्यूल करें'}
+                : 'शेड्यूल'}
             </span>
           </button>
           <button
@@ -750,6 +928,133 @@ export function AdminNewsEditor({
           </button>
         </div>
       </div>
+
+      {/* Editorial Workflow Stepper & Manual Press Release Import Bar */}
+      <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-bold">
+          <span className="text-slate-500 mr-1">संपादकीय वर्कफ़्लो:</span>
+          {(
+            [
+              ['draft', '1. Draft'],
+              ['ai_assisted', '2. AI Assisted'],
+              ['pending', '3. Pending Review'],
+              ['approved', '4. Approved'],
+              ['published', '5. Published'],
+            ] as const
+          ).map(([st, label]) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatus(st)}
+              className={`px-2 py-0.5 rounded-md border transition-colors ${
+                status === st
+                  ? 'bg-[#0D1B3E] text-white border-[#0D1B3E]'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#D90429]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowSourceImporter((prev) => !prev)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D1B3E] hover:bg-[#1E3A8A] text-white text-[12px] font-bold"
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>{showSourceImporter ? 'स्रोत आयात पैनल बंद करें' : 'प्रेस विज्ञप्ति / स्रोत से ड्राफ्ट बनाएं'}</span>
+        </button>
+      </div>
+
+      {showSourceImporter && (
+        <div className="bg-slate-50 dark:bg-[#162033] rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[14px] font-extrabold text-[#0D1B3E] dark:text-white">
+                मैन्युअल प्रेस विज्ञप्ति / स्रोत आयात (No Auto-Publishing)
+              </h3>
+              <p className="text-[12px] text-slate-600 dark:text-slate-300">
+                आधिकारिक DPR विज्ञप्ति, स्रोत टेक्स्ट पेस्ट करें या .txt/.md दस्तावेज़ अपलोड करें। AI केवल ड्राफ्ट बनाता है — प्रकाशन हमेशा मानवीय समीक्षा के बाद ही होगा।
+              </p>
+            </div>
+            <div>
+              <input
+                ref={docFileInputRef}
+                type="file"
+                accept=".txt,.md,text/plain,text/markdown"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleUploadSourceDocument(f);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => docFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#1E293B] text-[12px] font-bold text-[#0D1B3E] dark:text-white"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>दस्तावेज़ अपलोड (.txt/.md)</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="url"
+              value={sourceUrl}
+              onChange={(e) => setSourceUrl(e.target.value)}
+              placeholder="आधिकारिक स्रोत URL (जैसे https://dprcg.gov.in/...)"
+              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+            />
+            <input
+              type="text"
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              placeholder="विभाग / संस्थान (उदा. जनसंपर्क विभाग, स्कूल शिक्षा, कृषि)"
+              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+            />
+          </div>
+
+          <textarea
+            rows={5}
+            value={rawSourceText}
+            onChange={(e) => setRawSourceText(e.target.value)}
+            placeholder="प्रेस विज्ञप्ति या सत्यापित स्रोत पाठ यहाँ पेस्ट करें..."
+            className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0F172A] text-[13px] dark:text-white"
+          />
+
+          {importNotice && (
+            <p className="text-[12px] font-semibold text-[#0D1B3E] dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
+              {importNotice}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleImportSourceToDraft(false)}
+              className="px-3 py-1.5 rounded-lg bg-[#0D1B3E] hover:bg-[#1D3E8A] text-white text-[12px] font-bold"
+            >
+              संपादकीय ड्राफ्ट में आयात करें (Manual Draft)
+            </button>
+            <button
+              type="button"
+              disabled={aiBusy !== null}
+              onClick={() => void handleImportSourceToDraft(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[12px] font-bold disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>
+                {aiBusy === 'press_release_draft'
+                  ? 'AI ड्राफ्ट बन रहा है...'
+                  : 'AI सहायता से मूल हिंदी ड्राफ्ट बनाएं (AI Assisted)'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {duplicateHeadlineMatch && (
         <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-[12.5px] text-amber-900 dark:text-amber-200 font-semibold flex items-start gap-2">
@@ -1609,11 +1914,45 @@ export function AdminNewsEditor({
                 onChange={(e) => setStatus(e.target.value as ArticleStatus)}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] font-semibold dark:text-white"
               >
-                <option value="published">प्रकाशित (Published)</option>
-                <option value="draft">ड्राफ्ट (Draft)</option>
-                <option value="pending">अप्रूवल पेंडिंग (Pending)</option>
-                <option value="scheduled">शेड्यूल्ड (Scheduled)</option>
+                <option value="draft">1. ड्राफ्ट (Draft)</option>
+                <option value="ai_assisted">2. AI सहायता प्राप्त (AI Assisted)</option>
+                <option value="pending">3. समीक्षा लंबित (Pending Review)</option>
+                <option value="approved">4. स्वीकृत (Approved)</option>
+                <option value="published">5. प्रकाशित (Published)</option>
+                <option value="scheduled">6. शेड्यूल्ड (Scheduled)</option>
               </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  सामग्री प्रकार (Type)
+                </label>
+                <select
+                  value={contentType}
+                  onChange={(e) =>
+                    setContentType(e.target.value as ArticleContentType)
+                  }
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12px] font-semibold dark:text-white"
+                >
+                  <option value="news">समाचार (News)</option>
+                  <option value="dpr">DPR विज्ञप्ति</option>
+                  <option value="analysis">विश्लेषण (Analysis)</option>
+                  <option value="opinion">ओपिनियन (Opinion)</option>
+                  <option value="fact_check">फैक्ट चेक (Fact Check)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  घटना तिथि (Event Date)
+                </label>
+                <input
+                  type="date"
+                  value={eventDate}
+                  onChange={(e) => setEventDate(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12px] dark:text-white"
+                />
+              </div>
             </div>
 
             <div>
@@ -1687,6 +2026,31 @@ export function AdminNewsEditor({
 
             <div>
               <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                छत्तीसगढ़ जिला (33 Districts — समर्पित जिला पेज से जुड़ता है)
+              </label>
+              <select
+                value={district}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDistrict(val);
+                  if (val) {
+                    setLocation(`${val}, छत्तीसगढ़`);
+                    if (category === 'chhattisgarh') setSubcategory(val);
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[13px] dark:text-white"
+              >
+                <option value="">-- राज्य/राष्ट्रीय (कोई विशेष जिला नहीं) --</option>
+                {CG_DISTRICTS_META.map((d) => (
+                  <option key={d.slug} value={d.nameHi}>
+                    {d.nameHi} ({d.nameEn}) — {d.divisionHi}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 स्थान (Location)
               </label>
               <input
@@ -1745,14 +2109,31 @@ export function AdminNewsEditor({
               type="text"
               value={source}
               onChange={(e) => setSource(e.target.value)}
-              placeholder="स्रोत ब्यूरो"
+              placeholder="स्रोत ब्यूरो (उदा. DPR Chhattisgarh / PTI / ब्यूरो)"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+            />
+            <div className="relative">
+              <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="url"
+                value={sourceUrl}
+                onChange={(e) => setSourceUrl(e.target.value)}
+                placeholder="सत्यापित स्रोत लिंक (Source URL — https://...)"
+                className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+              />
+            </div>
+            <input
+              type="text"
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              placeholder="विभाग (DPR / शासन समाचार के लिए वैकल्पिक)"
               className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
             />
             <input
               type="text"
               value={referencesText}
               onChange={(e) => setReferencesText(e.target.value)}
-              placeholder="संदर्भ लिंक/दस्तावेज़ (कॉमा से अलग)"
+              placeholder="अतिरिक्त संदर्भ लिंक/दस्तावेज़ (कॉमा से अलग)"
               className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
             />
             {category === 'fact-check' && (
@@ -1764,17 +2145,59 @@ export function AdminNewsEditor({
                 className="w-full px-3 py-2 rounded-lg border border-amber-400 bg-amber-50/40 dark:bg-amber-950/30 text-[12.5px] dark:text-white"
               />
             )}
-            <div>
-              <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                संपादकीय सुधार / अपडेट नोट (Correction Note — वैकल्पिक)
+            <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+              <label className="block text-[12px] font-bold text-slate-600 dark:text-slate-300">
+                संपादकीय सुधार एवं अपडेट इतिहास (Correction History)
               </label>
               <textarea
                 rows={2}
                 value={correctionNote}
                 onChange={(e) => setCorrectionNote(e.target.value)}
-                placeholder="यदि प्रकाशित खबर में कोई सुधार या नया तथ्य जोड़ा गया है तो यहाँ लिखें..."
+                placeholder="संक्षिप्त सुधार नोट (वैकल्पिक)..."
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
               />
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={newCorrectionEntryText}
+                  onChange={(e) => setNewCorrectionEntryText(e.target.value)}
+                  placeholder="इतिहास में नया सुधार विवरण जोड़ें..."
+                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12px] dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCorrectionEntry}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0D1B3E] text-white text-[11.5px] font-bold shrink-0"
+                >
+                  जोड़ें
+                </button>
+              </div>
+              {correctionHistory.length > 0 && (
+                <ul className="space-y-1 text-[11.5px] text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-[#0F172A] rounded-lg p-2">
+                  {correctionHistory.map((c, idx) => (
+                    <li key={`${c.date}-${idx}`} className="flex items-start justify-between gap-2">
+                      <span>• {c.note}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCorrectionHistory((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        className="text-red-500 hover:underline shrink-0"
+                      >
+                        हटाएं
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {initialArticle?.revisionHistory &&
+                initialArticle.revisionHistory.length > 0 && (
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    संशोधन इतिहास: {initialArticle.revisionHistory.length} सेव रिकॉर्ड
+                  </div>
+                )}
             </div>
           </div>
         </div>

@@ -394,6 +394,33 @@ export async function loadSeedCatalog(rootDir) {
 }
 
 /**
+ * Loads all 33 Chhattisgarh district metadata records and matching helper from src/data/cgDistrictsMeta.ts.
+ */
+export async function loadDistrictsMeta(rootDir) {
+  const entry = path.join(rootDir, 'src/data/cgDistrictsMeta.ts');
+  if (!fs.existsSync(entry)) return { districts: [], matchesDistrict: () => false };
+
+  const tmpOut = path.join(rootDir, 'node_modules/.cache/mmn-districts-meta.mjs');
+  fs.mkdirSync(path.dirname(tmpOut), { recursive: true });
+
+  await esbuild({
+    entryPoints: [entry],
+    outfile: tmpOut,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    logLevel: 'silent',
+  });
+
+  const mod = await import(`${pathToFileURL(tmpOut).href}?t=${Date.now()}`);
+  return {
+    districts: Array.isArray(mod.CG_DISTRICTS_META) ? mod.CG_DISTRICTS_META : [],
+    matchesDistrict:
+      typeof mod.matchesDistrict === 'function' ? mod.matchesDistrict : () => false,
+  };
+}
+
+/**
  * Builds valid W3C XML sitemap with strict filtering against private/admin/non-canonical URLs.
  */
 export function buildSitemapXml(entries) {
@@ -610,6 +637,18 @@ export async function generateSitemap({
     },
   ];
 
+  // Ensure new Part 1 categories (dpr-news, apradh, krishi) are always included even if Firestore categories predate them
+  {
+    const seed = await getSeed();
+    const existingSlugs = new Set(enabledCategories.map((c) => c?.slug));
+    for (const defCat of seed.categories.filter((c) => c && c.enabled !== false)) {
+      if (!existingSlugs.has(defCat.slug)) {
+        enabledCategories = [...enabledCategories, defCat];
+        existingSlugs.add(defCat.slug);
+      }
+    }
+  }
+
   for (const cat of enabledCategories) {
     const slug = String(cat?.slug || '').trim();
     if (!slug || slug.includes('/') || slug.includes('..')) continue;
@@ -619,6 +658,22 @@ export async function generateSitemap({
       changefreq: 'hourly',
       priority: '0.85',
     });
+  }
+
+  // Emit indexable Chhattisgarh district pages (/district/{slug}) that have >= 1 published article
+  const { districts, matchesDistrict } = await loadDistrictsMeta(rootDir);
+  let districtUrlCount = 0;
+  for (const dist of districts) {
+    if (!dist?.slug) continue;
+    const hasArticles = sortedArticles.some((art) => matchesDistrict(art, dist));
+    if (!hasArticles) continue;
+    entries.push({
+      loc: `${CANONICAL_ORIGIN}/district/${encodeURIComponent(dist.slug)}`,
+      lastmod: nowIso,
+      changefreq: 'daily',
+      priority: '0.8',
+    });
+    districtUrlCount += 1;
   }
 
   for (const rep of activeReporters) {
@@ -672,6 +727,7 @@ export async function generateSitemap({
     newsUrlCount: newsSitemap.count,
     articleCount: sortedArticles.length,
     categoryCount: enabledCategories.length,
+    districtUrlCount,
     authorCount: activeReporters.length,
     source: sourceLabel,
   };

@@ -46,14 +46,15 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'title', 'summary', 'category', 'location', 'authorName', 'status', 'publishedAt'])
         && data.keys().hasOnly([
           'id', 'slug', 'title', 'subheadline', 'summary', 'content', 'category',
-          'subcategory', 'location', 'authorName', 'authorId', 'source',
+          'subcategory', 'district', 'department', 'location', 'authorName',
+          'authorId', 'source', 'sourceUrl', 'contentType', 'eventDate',
           'imageUrl', 'thumbnailUrl', 'imageCaption', 'imageCredit', 'imageFocalPoint',
           'socialImageUrl', 'videoUrl', 'videoDuration',
           'tags', 'references', 'status', 'isFeatured', 'isBreaking', 'isTrending',
           'isPinned', 'isEditorPick', 'isVideo', 'factCheckVerdict', 'views',
           'verifiedViews', 'readMinutes', 'seoTitle', 'seoDescription',
-          'focusKeyword', 'correctionNote', 'publishedAt', 'scheduledFor',
-          'createdAt', 'updatedAt'
+          'focusKeyword', 'correctionNote', 'correctionHistory', 'revisionHistory',
+          'publishedAt', 'scheduledFor', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 5 && data.title.size() <= 240
@@ -61,13 +62,18 @@ service cloud.firestore {
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
         && data.location is string && data.location.size() >= 1 && data.location.size() <= 80
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
-        && data.status in ['published', 'draft', 'pending', 'scheduled']
+        && data.status in ['draft', 'ai_assisted', 'pending', 'approved', 'published', 'scheduled']
         && data.publishedAt is string && data.publishedAt.size() <= 40
         && (!('slug' in data) || (data.slug is string && data.slug.size() <= 180))
         && (!('subheadline' in data) || (data.subheadline is string && data.subheadline.size() <= 360))
         && (!('subcategory' in data) || (data.subcategory is string && data.subcategory.size() <= 80))
+        && (!('district' in data) || (data.district is string && data.district.size() <= 80))
+        && (!('department' in data) || (data.department is string && data.department.size() <= 120))
         && (!('authorId' in data) || (data.authorId is string && data.authorId.size() <= 128))
         && (!('source' in data) || (data.source is string && data.source.size() <= 120))
+        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 500))
+        && (!('contentType' in data) || data.contentType in ['news', 'analysis', 'opinion', 'fact_check', 'dpr'])
+        && (!('eventDate' in data) || (data.eventDate is string && data.eventDate.size() <= 32))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500000))
         && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 160000))
         && (!('imageCaption' in data) || (data.imageCaption is string && data.imageCaption.size() <= 280))
@@ -81,6 +87,8 @@ service cloud.firestore {
         && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 320))
         && (!('focusKeyword' in data) || (data.focusKeyword is string && data.focusKeyword.size() <= 100))
         && (!('correctionNote' in data) || (data.correctionNote is string && data.correctionNote.size() <= 400))
+        && (!('correctionHistory' in data) || (data.correctionHistory is list && data.correctionHistory.size() <= 20))
+        && (!('revisionHistory' in data) || (data.revisionHistory is list && data.revisionHistory.size() <= 20))
         && (!('scheduledFor' in data) || (data.scheduledFor is string && data.scheduledFor.size() <= 40))
         && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 40))
         && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40))

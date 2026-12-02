@@ -7,6 +7,7 @@ import {
   isAuthorizedAdmin,
   logoutUser,
   signInWithGoogle,
+  signInWithGoogleRedirect,
 } from './firebase';
 import {
   CG_ALL_33_DISTRICTS,
@@ -77,9 +78,16 @@ import { HomePortal } from './components/HomePortal';
 import { ArticleDetailPage } from './components/ArticleDetailPage';
 import { AuthorProfilePage } from './components/AuthorProfilePage';
 import { CategoryArchivePage } from './components/CategoryArchivePage';
+import { DistrictPage } from './components/DistrictPage';
 import { NotFoundPage } from './components/NotFoundPage';
 import { PortalFooter } from './components/PortalFooter';
 import type { InfoPageType } from './components/PortalFooter';
+import {
+  findDistrictByName,
+  findDistrictBySlug,
+  getDistrictPath,
+  matchesDistrict,
+} from './data/cgDistrictsMeta';
 import { TrustInfoPage } from './components/TrustInfoPage';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import {
@@ -111,6 +119,7 @@ type RouteState =
   | { page: 'admin' }
   | { page: 'article'; articleId: string }
   | { page: 'category'; slug: string; subcategory?: string }
+  | { page: 'district'; slug: string }
   | { page: 'author'; authorId: string }
   | { page: 'video' }
   | { page: 'rashifal' }
@@ -185,6 +194,10 @@ function parsePathname(pathname: string, search: string): RouteState {
     const sub = params.get('sub') || undefined;
     if (slug) return { page: 'category', slug, subcategory: sub };
   }
+  if (clean.startsWith('/district/')) {
+    const slug = decodeURIComponent(clean.slice('/district/'.length));
+    if (slug) return { page: 'district', slug };
+  }
   if (clean.startsWith('/author/')) {
     const authorId = decodeURIComponent(clean.slice('/author/'.length));
     if (authorId) return { page: 'author', authorId };
@@ -215,7 +228,15 @@ export default function App() {
       return false;
     }
   });
-  const [selectedDistrict, setSelectedDistrict] = useState<string>('महासमुंद');
+  const [selectedDistrict, setSelectedDistrict] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('mmn_selected_district_v1');
+      if (saved && findDistrictByName(saved)) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'महासमुंद';
+  });
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Auth & RBAC state
@@ -520,12 +541,29 @@ export default function App() {
 
     const normalizedDb = dbArticles.map((art) => {
       const img = art.imageUrl || '';
+      const seed = seedById.get(art.id);
       if (img && removedAgencyImages.has(img)) {
-        const seed = seedById.get(art.id);
         return {
           ...art,
           imageUrl: seed?.imageUrl || PORTAL_IMAGES.mahasamundWorkers,
           imageCredit: seed?.imageCredit || 'MediaMintNews ब्यूरो',
+        };
+      }
+      // Upgrade previously-synced Dec 2 batch articles from legacy generic photos to story-matched real photos
+      // while preserving any manual admin image uploads (data: URLs or external/custom paths).
+      if (
+        art.id.startsWith('dec02-') &&
+        seed &&
+        seed.imageUrl &&
+        img !== seed.imageUrl &&
+        img.startsWith('/src/assets/images/') &&
+        !img.startsWith('/src/assets/images/dec02/')
+      ) {
+        return {
+          ...art,
+          imageUrl: seed.imageUrl,
+          imageCaption: seed.imageCaption || art.imageCaption,
+          imageCredit: seed.imageCredit || art.imageCredit,
         };
       }
       return art;
@@ -540,7 +578,8 @@ export default function App() {
           d.id.startsWith('nov30-') ||
           d.id.startsWith('nov30p2-') ||
           d.id.startsWith('dprcg-nov30-') ||
-          d.id.startsWith('dec01-'))
+          d.id.startsWith('dec01-') ||
+          d.id.startsWith('dec02-'))
     );
     if (unsyncedFreshSeed.length > 0) {
       return [...normalizedDb, ...unsyncedFreshSeed].sort(
@@ -570,7 +609,16 @@ export default function App() {
   }, [cmsArticles, wireArticles]);
 
   const categories = useMemo(() => {
-    const base = dbCategories.length > 0 ? dbCategories : DEFAULT_CATEGORIES;
+    const base = dbCategories.length > 0 ? [...dbCategories] : [...DEFAULT_CATEGORIES];
+    if (dbCategories.length > 0) {
+      const existingSlugs = new Set(base.map((c) => c.slug));
+      for (const defCat of DEFAULT_CATEGORIES) {
+        if (!existingSlugs.has(defCat.slug)) {
+          base.push(defCat);
+        }
+      }
+      base.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+    }
     return base.map((cat) => {
       if (cat.slug !== 'chhattisgarh') return cat;
       const merged = Array.from(
@@ -593,7 +641,8 @@ export default function App() {
     const freshSeedAlerts = DEFAULT_BREAKING_ALERTS.filter(
       (a) =>
         !existingIds.has(a.id) &&
-        (a.id.startsWith('brk-dec01-') ||
+        (a.id.startsWith('brk-dec02-') ||
+          a.id.startsWith('brk-dec01-') ||
           a.id.startsWith('brk-dprcg-nov30-') ||
           a.id.startsWith('brk-nov30p2-'))
     );
@@ -757,6 +806,29 @@ export default function App() {
       });
       trackPageView(path, title);
       trackCategoryView(route.slug, route.subcategory);
+    } else if (route.page === 'district') {
+      const districtMeta = findDistrictBySlug(route.slug);
+      const path = districtMeta
+        ? getDistrictPath(districtMeta.slug)
+        : `/district/${encodeURIComponent(route.slug)}`;
+      const districtArticleCount = districtMeta
+        ? allPublicArticles.filter((a) => matchesDistrict(a, districtMeta)).length
+        : 0;
+      const title = districtMeta
+        ? `${districtMeta.nameHi} समाचार (${districtMeta.nameEn} District News) | ${brand}`
+        : `जिला पृष्ठ उपलब्ध नहीं (404) | ${brand}`;
+      const description = districtMeta
+        ? `${districtMeta.nameHi} (${districtMeta.divisionHi}, छत्तीसगढ़) की ताज़ा जिला खबरें, प्रशासनिक अपडेट, स्थानीय राजनीति, शिक्षा, स्वास्थ्य और कृषि समाचार — ${brand} पर।`
+        : `${brand} पर यह जिला पृष्ठ उपलब्ध नहीं है।`;
+      applyRouteSeo({
+        title,
+        description,
+        canonicalPath: path,
+        ogType: 'website',
+        noIndex: !districtMeta || districtArticleCount === 0,
+        settings,
+      });
+      trackPageView(path, title);
     } else if (route.page === 'info') {
       const label = INFO_META_TITLES[route.infoPage] || brand;
       const path = INFO_PATH_BY_TYPE[route.infoPage] || '/about';
@@ -823,12 +895,65 @@ export default function App() {
     await signInWithGoogle();
   };
 
+  const handleGoogleRedirectLogin = async () => {
+    await signInWithGoogleRedirect();
+  };
+
   const handleLogout = async () => {
     await logoutUser();
     if (route.page === 'admin') {
       navigateTo('/admin/login', { page: 'admin_login' });
     }
   };
+
+  const handleSetPreferredDistrict = useCallback((districtNameOrSlug: string) => {
+    const meta =
+      findDistrictBySlug(districtNameOrSlug) || findDistrictByName(districtNameOrSlug);
+    const resolvedName = meta ? meta.nameHi : districtNameOrSlug;
+    setSelectedDistrict(resolvedName);
+    try {
+      localStorage.setItem('mmn_selected_district_v1', resolvedName);
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const handleOpenDistrict = useCallback(
+    (districtNameOrSlug: string) => {
+      const meta =
+        findDistrictBySlug(districtNameOrSlug) || findDistrictByName(districtNameOrSlug);
+      if (meta) {
+        setSelectedDistrict(meta.nameHi);
+        try {
+          localStorage.setItem('mmn_selected_district_v1', meta.nameHi);
+        } catch {
+          // Ignore storage error
+        }
+        navigateTo(getDistrictPath(meta.slug), { page: 'district', slug: meta.slug });
+      } else {
+        navigateTo('/category/chhattisgarh', {
+          page: 'category',
+          slug: 'chhattisgarh',
+          subcategory: districtNameOrSlug,
+        });
+      }
+    },
+    [navigateTo]
+  );
+
+  const handleOptimisticArticleSaved = useCallback((saved: Article) => {
+    setDbArticles((prev) => {
+      const without = prev.filter((a) => a.id !== saved.id);
+      return [saved, ...without].sort(
+        (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
+      );
+    });
+    setDbArticlesLoaded(true);
+  }, []);
+
+  const handleOptimisticArticleDeleted = useCallback((articleId: string) => {
+    setDbArticles((prev) => prev.filter((a) => a.id !== articleId));
+  }, []);
 
   const handleOpenArticle = useCallback(
     (article: Article) => {
@@ -1060,6 +1185,7 @@ export default function App() {
           isAdmin={isAdmin}
           authLoading={authLoading}
           onGoogleLogin={handleGoogleLogin}
+          onGoogleRedirectLogin={handleGoogleRedirectLogin}
           onLogout={handleLogout}
           onBackToSite={() => navigateTo('/', { page: 'home' })}
           onEnterAdmin={() => navigateTo('/admin', { page: 'admin' })}
@@ -1078,6 +1204,7 @@ export default function App() {
             isAdmin={isAdmin}
             authLoading={authLoading}
             onGoogleLogin={handleGoogleLogin}
+            onGoogleRedirectLogin={handleGoogleRedirectLogin}
             onLogout={handleLogout}
             onBackToSite={() => navigateTo('/', { page: 'home' })}
             onEnterAdmin={() => navigateTo('/admin', { page: 'admin' })}
@@ -1104,6 +1231,8 @@ export default function App() {
             isAdminPreviewRef.current = true;
             handleOpenArticle(article);
           }}
+          onArticleSaved={handleOptimisticArticleSaved}
+          onArticleDeleted={handleOptimisticArticleDeleted}
           onLogout={handleLogout}
         />
       </Suspense>
@@ -1122,9 +1251,14 @@ export default function App() {
       ? reporters.find((r) => r.id === route.authorId) || null
       : null;
 
+  const activeDistrict =
+    route.page === 'district' ? findDistrictBySlug(route.slug) : null;
+
   const activeHeaderCategory =
     route.page === 'home'
       ? 'home'
+      : route.page === 'district'
+      ? 'chhattisgarh'
       : route.page === 'category'
       ? route.slug
       : route.page === 'article' && activeArticle
@@ -1166,7 +1300,7 @@ export default function App() {
         isAdmin={isAdmin}
         onNavigateHome={() => navigateTo('/', { page: 'home' })}
         onSelectCategory={handleSelectCategory}
-        onSelectDistrict={setSelectedDistrict}
+        onSelectDistrict={handleOpenDistrict}
         onToggleLanguage={() =>
           setLanguage((prev) => (prev === 'hi' ? 'en' : 'hi'))
         }
@@ -1202,6 +1336,9 @@ export default function App() {
             ads={ads}
             settings={settings}
             language={language}
+            selectedDistrict={selectedDistrict}
+            onSelectDistrict={handleOpenDistrict}
+            onSetPreferredDistrict={handleSetPreferredDistrict}
             onOpenArticle={handleOpenArticle}
             onSelectCategory={handleSelectCategory}
             onPlayVideo={(art) => setVideoArticle(art)}
@@ -1244,6 +1381,7 @@ export default function App() {
             onOpenArticle={handleOpenArticle}
             onOpenAuthor={handleOpenAuthor}
             onSelectCategory={handleSelectCategory}
+            onSelectDistrict={handleOpenDistrict}
             onToggleBookmark={handleToggleBookmark}
             onPostComment={handlePostComment}
             onOpenCorrection={(art) => {
@@ -1325,6 +1463,34 @@ export default function App() {
           />
         )}
 
+        {route.page === 'district' && activeDistrict && (
+          <DistrictPage
+            district={activeDistrict}
+            articles={allPublicArticles}
+            categories={categories}
+            language={language}
+            preferredDistrict={selectedDistrict}
+            onBack={() => navigateTo('/', { page: 'home' })}
+            onSelectDistrict={handleOpenDistrict}
+            onSetPreferredDistrict={handleSetPreferredDistrict}
+            onOpenArticle={handleOpenArticle}
+            onSelectCategory={handleSelectCategory}
+          />
+        )}
+
+        {route.page === 'district' && !activeDistrict && (
+          <NotFoundPage
+            requestedPath={`/district/${route.slug}`}
+            latestArticles={allPublicArticles}
+            categories={categories}
+            language={language}
+            onNavigateHome={() => navigateTo('/', { page: 'home' })}
+            onOpenSearch={() => navigateTo('/search', { page: 'search' })}
+            onSelectCategory={handleSelectCategory}
+            onOpenArticle={handleOpenArticle}
+          />
+        )}
+
         {route.page === 'info' && (
           <TrustInfoPage
             page={route.infoPage}
@@ -1356,6 +1522,7 @@ export default function App() {
         settings={settings}
         onNavigateHome={() => navigateTo('/', { page: 'home' })}
         onSelectCategory={handleSelectCategory}
+        onSelectDistrict={handleOpenDistrict}
         onOpenAdmin={handleOpenAdminRoute}
         onOpenCitizen={() => {
           setCitizenMode('citizen_news');

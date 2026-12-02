@@ -9,6 +9,7 @@ import {
   fetchPublishedFirestoreArticles,
   generateSitemap,
   getCanonicalArticleSlug,
+  loadDistrictsMeta,
   loadSeedCatalog,
   readFirestorePublishedSnapshot,
   writeFirestorePublishedSnapshot,
@@ -420,11 +421,13 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   const publicOgDir = path.join(rootDir, 'public', 'og-images');
   const newsDir = path.join(distDir, 'news');
   const categoryDir = path.join(distDir, 'category');
+  const districtDir = path.join(distDir, 'district');
   const authorDir = path.join(distDir, 'author');
   const adminDir = path.join(distDir, 'admin');
   fs.mkdirSync(ogImagesDir, { recursive: true });
   fs.mkdirSync(newsDir, { recursive: true });
   fs.mkdirSync(categoryDir, { recursive: true });
+  fs.mkdirSync(districtDir, { recursive: true });
   fs.mkdirSync(authorDir, { recursive: true });
   fs.mkdirSync(adminDir, { recursive: true });
 
@@ -469,7 +472,8 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
             s.id.startsWith('nov30-') ||
             s.id.startsWith('nov30p2-') ||
             s.id.startsWith('dprcg-nov30-') ||
-            s.id.startsWith('dec01-'))
+            s.id.startsWith('dec01-') ||
+            s.id.startsWith('dec02-'))
       ),
     ];
   } else {
@@ -483,10 +487,21 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     rawArticles = Array.from(byId.values());
   }
 
+  const seedCategories = (await getSeed()).categories.filter((c) => c && c.enabled !== false);
   const categories =
     fsCatRes.ok && fsCatRes.categories.length > 0
-      ? fsCatRes.categories
-      : (await getSeed()).categories.filter((c) => c && c.enabled !== false);
+      ? (() => {
+          const merged = [...fsCatRes.categories];
+          const slugs = new Set(merged.map((c) => c.slug));
+          for (const sc of seedCategories) {
+            if (!slugs.has(sc.slug)) {
+              merged.push(sc);
+              slugs.add(sc.slug);
+            }
+          }
+          return merged.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+        })()
+      : seedCategories;
 
   const reporters =
     fsRepRes.ok && fsRepRes.reporters.length > 0
@@ -727,6 +742,74 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     categoryCount += 1;
   }
 
+  // 2b. Pre-render all 33 Chhattisgarh district pages at dist/district/{slug}.html
+  const { districts, matchesDistrict } = await loadDistrictsMeta(rootDir);
+  let districtCount = 0;
+  let indexableDistrictCount = 0;
+  for (const dist of districts) {
+    const slug = String(dist?.slug || '').trim();
+    if (!slug || slug.includes('/') || slug.includes('..')) continue;
+
+    const matchingArticles = publishedArticles.filter((a) => matchesDistrict(a, dist));
+    const hasContent = matchingArticles.length > 0;
+    if (hasContent) indexableDistrictCount += 1;
+
+    const canonicalUrl = `${CANONICAL_ORIGIN}/district/${encodeURIComponent(slug)}`;
+    const title = `${dist.nameHi} समाचार (${dist.nameEn} District News) | ${SITE_NAME}`;
+    const description = `${dist.nameHi} (${dist.divisionHi}, छत्तीसगढ़) की ताज़ा जिला खबरें, प्रशासन, स्थानीय राजनीति, शिक्षा, स्वास्थ्य, कृषि और जनसमस्या समाचार — ${SITE_NAME} पर।`;
+
+    const collectionLd = {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: title,
+      description,
+      url: canonicalUrl,
+      inLanguage: 'hi-IN',
+    };
+
+    const distBreadcrumbLd = {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'होम', item: `${CANONICAL_ORIGIN}/` },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: 'छत्तीसगढ़',
+          item: `${CANONICAL_ORIGIN}/category/chhattisgarh`,
+        },
+        { '@type': 'ListItem', position: 3, name: dist.nameHi, item: canonicalUrl },
+      ],
+    };
+
+    const sampleLinks = matchingArticles
+      .slice(0, 8)
+      .map((art) => {
+        const s = getCanonicalArticleSlug(art);
+        return `<li><a href="/news/${escapeHtml(encodeURIComponent(s))}">${escapeHtml(art.title)}</a></li>`;
+      })
+      .join('');
+
+    const districtBodyHtml = `<main style="max-width:860px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;"><header><a href="/">MediaMintNews</a> · <a href="/category/chhattisgarh">छत्तीसगढ़</a></header><h1>${escapeHtml(dist.nameHi)} जिला समाचार (${escapeHtml(dist.nameEn)})</h1><p>${escapeHtml(description)}</p>${sampleLinks ? `<ul>${sampleLinks}</ul>` : '<p>इस जिले की सत्यापित खबरें संपादकीय डेस्क द्वारा अपडेट की जा रही हैं।</p>'}</main>`;
+
+    const html = buildRouteHtml(baseHtml, {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultOgObj,
+      ogImageAlt: title,
+      robotsOverride: hasContent
+        ? 'index, follow, max-image-preview:large'
+        : 'noindex, follow',
+      prerenderedBodyHtml: districtBodyHtml,
+      jsonLdObjects: [collectionLd, distBreadcrumbLd],
+    });
+
+    fs.writeFileSync(path.join(districtDir, `${slug}.html`), html, 'utf8');
+    districtCount += 1;
+  }
+
   // 3. Pre-render public /video hub page at dist/video.html
   {
     const videoUrl = `${CANONICAL_ORIGIN}/video`;
@@ -887,7 +970,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
   console.log(
     `[prerender-seo] Pre-rendered ${articleCount} canonical articles (${legacyRedirectCount} legacy ID redirects, ${
       fsArtRes.ok ? fsArtRes.articles.length : 0
-    } live from Firestore), ${categoryCount} categories, ${authorCount} authors, /video, ${
+    } live from Firestore), ${categoryCount} categories, ${districtCount} districts (${indexableDistrictCount} indexable), ${authorCount} authors, /video, ${
       TRUST_PAGES.length
     } trust pages, 4 noindex admin/utility shells, sitemap.xml (${sitemapRes.urlCount} URLs), and news-sitemap.xml (${sitemapRes.newsUrlCount} URLs within 48h, source=${sitemapRes.source}).`
   );

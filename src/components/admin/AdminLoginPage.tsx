@@ -17,6 +17,7 @@ interface AdminLoginPageProps {
   isAdmin: boolean;
   authLoading: boolean;
   onGoogleLogin: () => Promise<void>;
+  onGoogleRedirectLogin?: () => Promise<void>;
   onLogout: () => Promise<void>;
   onBackToSite: () => void;
   onEnterAdmin: () => void;
@@ -27,6 +28,7 @@ export function AdminLoginPage({
   isAdmin,
   authLoading,
   onGoogleLogin,
+  onGoogleRedirectLogin,
   onLogout,
   onBackToSite,
   onEnterAdmin,
@@ -46,6 +48,22 @@ export function AdminLoginPage({
           : 'Google साइन-इन पूरा नहीं हो सका। कृपया पुनः प्रयास करें।'
       );
     } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleRedirectLogin = async () => {
+    if (!onGoogleRedirectLogin) return;
+    setErrorMsg(null);
+    setSigningIn(true);
+    try {
+      await onGoogleRedirectLogin();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'रीडायरेक्ट साइन-इन शुरू नहीं हो सका।'
+      );
       setSigningIn(false);
     }
   };
@@ -194,6 +212,17 @@ export function AdminLoginPage({
                   ? 'Google सत्यापन हो रहा है...'
                   : 'अधिकृत Google खाते से Admin Login करें'}
               </button>
+
+              {onGoogleRedirectLogin && (
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void handleRedirectLogin()}
+                  className="w-full py-2 rounded-xl border border-slate-300 dark:border-slate-600 text-[12.5px] font-bold text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-60"
+                >
+                  पॉपअप ब्लॉक है? रीडायरेक्ट साइन-इन का उपयोग करें
+                </button>
+              )}
 
               <p className="text-[11.5px] text-slate-500 text-center">
                 सख्त एकल-एडमिन Firebase Auth एवं सर्वर-साइड Firestore Security

@@ -21,6 +21,7 @@ interface PortalFooterProps {
   settings: SiteSettings;
   onNavigateHome: () => void;
   onSelectCategory: (slug: string, sub?: string) => void;
+  onSelectDistrict?: (districtName: string) => void;
   onOpenAdmin?: () => void;
   onOpenCitizen: () => void;
   onOpenInfoPage: (page: InfoPageType) => void;
@@ -32,14 +33,21 @@ export function PortalFooter({
   settings,
   onNavigateHome,
   onSelectCategory,
+  onSelectDistrict,
+  onOpenAdmin,
   onOpenCitizen,
   onOpenInfoPage,
   onOpenRashifal,
   onOpenConsentSettings,
 }: PortalFooterProps) {
+  const handleDistrictClick = (dist: string) => {
+    if (onSelectDistrict) onSelectDistrict(dist);
+    else onSelectCategory('chhattisgarh', dist);
+  };
+
   return (
-    <footer className="w-full overflow-x-clip bg-[#0D1B3E] text-slate-300 mt-10 pb-16 md:pb-0">
-      <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-5 py-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+    <footer className="w-full overflow-x-clip bg-[#0D1B3E] text-slate-300 mt-8 pb-16 md:pb-0">
+      <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-5 py-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         <div className="min-w-0">
           <MediaMintLogo
             compact
@@ -47,25 +55,26 @@ export function PortalFooter({
             tagline={settings.tagline}
             onClick={onNavigateHome}
           />
-          <p className="text-[13px] text-slate-300/90 leading-relaxed mt-3.5">
+          <p className="text-[13px] text-slate-300/90 leading-relaxed mt-3">
             MediaMintNews छत्तीसगढ़, देश और दुनिया की निष्पक्ष, तेज़ और प्रमाणिक हिंदी पत्रकारिता के लिए समर्पित डिजिटल न्यूज़ पोर्टल है।
           </p>
-          <p className="text-[12.5px] text-slate-400 mt-3 break-words">
+          <p className="text-[12.5px] text-slate-400 mt-2.5 break-words">
             संपर्क: {settings.contactEmail}
             {settings.contactPhone?.trim() ? ` · ${settings.contactPhone.trim()}` : ''}
           </p>
-          <div className="mt-4">
+          <div className="mt-3.5">
             <PWAInstallButton variant="footer" />
           </div>
         </div>
 
         <div>
-          <h3 className="text-[15px] font-extrabold text-white mb-3 border-b border-white/15 pb-1.5">
+          <h3 className="text-[14.5px] font-extrabold text-white mb-2.5 border-b border-white/15 pb-1.5">
             प्रमुख श्रेणियाँ
           </h3>
-          <div className="grid grid-cols-2 gap-y-2 gap-x-3 text-[13px]">
+          <div className="grid grid-cols-2 gap-y-1.5 gap-x-3 text-[12.5px]">
             {[
               ['chhattisgarh', 'छत्तीसगढ़'],
+              ['dpr-news', 'छत्तीसगढ़ DPR'],
               ['desh', 'देश'],
               ['duniya', 'दुनिया'],
               ['rajneeti', 'राजनीति'],
@@ -75,8 +84,7 @@ export function PortalFooter({
               ['technology', 'टेक्नोलॉजी'],
               ['shiksha', 'शिक्षा'],
               ['sarkari-naukri', 'सरकारी नौकरी'],
-              ['automobile', 'ऑटोमोबाइल'],
-              ['lifestyle', 'लाइफस्टाइल'],
+              ['dharma', 'धर्म व संस्कृति'],
             ].map(([slug, label]) => (
               <button
                 key={slug}
@@ -100,15 +108,15 @@ export function PortalFooter({
         </div>
 
         <div>
-          <h3 className="text-[15px] font-extrabold text-white mb-3 border-b border-white/15 pb-1.5">
+          <h3 className="text-[14.5px] font-extrabold text-white mb-2.5 border-b border-white/15 pb-1.5">
             प्रमुख छत्तीसगढ़ जिले
           </h3>
-          <div className="grid grid-cols-2 gap-y-2 gap-x-3 text-[13px]">
+          <div className="grid grid-cols-2 gap-y-1.5 gap-x-3 text-[12.5px]">
             {CG_DISTRICTS.slice(0, 12).map((dist) => (
               <button
                 key={dist}
                 type="button"
-                onClick={() => onSelectCategory('chhattisgarh', dist)}
+                onClick={() => handleDistrictClick(dist)}
                 className="text-left hover:text-white transition-colors truncate"
               >
                 {dist}
@@ -118,17 +126,17 @@ export function PortalFooter({
           <button
             type="button"
             onClick={() => onSelectCategory('chhattisgarh')}
-            className="mt-3 text-[12.5px] font-bold text-amber-300 hover:text-white transition-colors"
+            className="mt-2.5 text-[12.5px] font-bold text-amber-300 hover:text-white transition-colors"
           >
             सभी {CG_DISTRICTS.length} जिलों की खबरें →
           </button>
         </div>
 
         <div>
-          <h3 className="text-[15px] font-extrabold text-white mb-3 border-b border-white/15 pb-1.5">
+          <h3 className="text-[14.5px] font-extrabold text-white mb-2.5 border-b border-white/15 pb-1.5">
             संस्थान, नीतियाँ एवं प्रबंधन
           </h3>
-          <div className="flex flex-col gap-2 text-[13px]">
+          <div className="flex flex-col gap-1.5 text-[12.5px]">
             <button
               type="button"
               onClick={() => onOpenInfoPage('about')}
@@ -208,12 +216,16 @@ export function PortalFooter({
             </button>
             <a
               href="/admin"
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && onOpenAdmin) {
+                  e.preventDefault();
+                  onOpenAdmin();
+                }
+              }}
               className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white font-bold w-fit transition-colors"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>Open Admin Panel (/admin)</span>
+              <span>Admin Panel (/admin)</span>
               <ExternalLink className="w-3.5 h-3.5 opacity-85" />
             </a>
           </div>
@@ -222,7 +234,7 @@ export function PortalFooter({
 
       {/* Full 33 Chhattisgarh Districts Quick Strip */}
       <div className="border-t border-white/10 bg-[#0A1430]/70">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-5 py-4">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-5 py-3.5">
           <p className="text-[12px] font-extrabold text-slate-200 mb-2">
             छत्तीसगढ़ के सभी {CG_DISTRICTS.length} जिले (District News):
           </p>
@@ -231,8 +243,8 @@ export function PortalFooter({
               <button
                 key={dist}
                 type="button"
-                onClick={() => onSelectCategory('chhattisgarh', dist)}
-                className="px-2.5 py-1 rounded-md bg-white/8 hover:bg-[#D90429] text-[11.5px] font-medium text-slate-200 hover:text-white transition-colors"
+                onClick={() => handleDistrictClick(dist)}
+                className="px-2 py-0.5 rounded bg-white/8 hover:bg-[#D90429] text-[11px] font-medium text-slate-200 hover:text-white transition-colors"
               >
                 {dist}
               </button>

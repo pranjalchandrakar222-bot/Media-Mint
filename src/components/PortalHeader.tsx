@@ -48,6 +48,7 @@ interface PortalHeaderProps {
 
 const PRIMARY_NAV_SLUGS = [
   'chhattisgarh',
+  'dpr-news',
   'desh',
   'duniya',
   'rajneeti',
@@ -56,7 +57,8 @@ const PRIMARY_NAV_SLUGS = [
   'manoranjan',
   'technology',
   'shiksha',
-  'lifestyle',
+  'sarkari-naukri',
+  'dharma',
 ];
 
 export function PortalHeader({
@@ -79,6 +81,7 @@ export function PortalHeader({
   onSearchSubmit,
   onOpenAlerts,
   onOpenAuth,
+  onOpenAdmin,
   onOpenCitizen,
   onOpenInfoPage,
 }: PortalHeaderProps) {
@@ -147,7 +150,6 @@ export function PortalHeader({
                         type="button"
                         onClick={() => {
                           onSelectDistrict(dist);
-                          onSelectCategory('chhattisgarh', dist);
                           setDistrictMenuOpen(false);
                         }}
                         className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] truncate hover:bg-[#F4F6FA] dark:hover:bg-slate-700 transition-colors ${
@@ -195,13 +197,17 @@ export function PortalHeader({
 
             <a
               href="/admin"
-              target="_blank"
-              rel="noopener noreferrer"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                  e.preventDefault();
+                  onOpenAdmin();
+                }
+              }}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 hover:bg-[#D90429] text-[11.5px] font-semibold text-white transition-colors whitespace-nowrap"
-              title="Open Admin Panel in a new tab (/admin)"
+              title="Open Admin Panel (/admin)"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isAdmin ? 'Admin CMS' : 'Open Admin Panel'}</span>
+              <span>{isAdmin ? 'Admin CMS' : 'Admin Panel'}</span>
               <ExternalLink className="w-3 h-3 opacity-80" />
             </a>
 

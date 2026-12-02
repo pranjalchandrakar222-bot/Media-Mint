@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import {
   ArrowRight,
   BarChart3,
+  Building2,
   Calendar,
   ChevronDown,
   ChevronLeft,
@@ -12,14 +13,14 @@ import {
   Cpu,
   Eye,
   Flame,
-  Globe,
-  GraduationCap,
-  HeartPulse,
   Landmark,
   Mail,
+  MapPin,
   Megaphone,
   Play,
+  Scale,
   ShieldAlert,
+  Sprout,
   TrendingUp,
   Trophy,
 } from 'lucide-react';
@@ -30,6 +31,11 @@ import type {
   LanguageMode,
   SiteSettings,
 } from '../types/cms';
+import {
+  CG_DISTRICTS_META,
+  findDistrictByName,
+  matchesDistrict,
+} from '../data/cgDistrictsMeta';
 import {
   formatArticleDateShort,
   formatArticleDateTime,
@@ -50,6 +56,9 @@ interface HomePortalProps {
   ads: Advertisement[];
   settings: SiteSettings;
   language: LanguageMode;
+  selectedDistrict?: string;
+  onSelectDistrict?: (districtOrSlug: string) => void;
+  onSetPreferredDistrict?: (districtName: string) => void;
   onOpenArticle: (article: Article) => void;
   onSelectCategory: (slug: string, subcategory?: string) => void;
   onPlayVideo: (article: Article) => void;
@@ -63,11 +72,13 @@ const DEFAULT_SECTION_ORDER = [
   'top_ad',
   'hero_bento',
   'category_icons',
-  'daily_utility',
-  'latest_feed',
   'cg_and_video',
+  'dpr_and_politics',
+  'latest_feed',
+  'daily_utility',
   'ad_banner',
   'desh_rajneeti',
+  'crime_agri_health',
   'duniya_business',
   'mid_ad',
   'khel_manoranjan',
@@ -128,13 +139,13 @@ interface SectionHeadingProps {
 
 function SectionHeading({ title, actionLabel, onAction }: SectionHeadingProps) {
   return (
-    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-700 mb-4">
+    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700 mb-3">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="inline-flex gap-1 shrink-0" aria-hidden="true">
-          <span className="w-1.5 h-5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
-          <span className="w-1.5 h-5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
+        <span className="inline-flex gap-0.5 shrink-0" aria-hidden="true">
+          <span className="w-1.5 h-4.5 bg-[#D90429] -skew-x-12 inline-block rounded-xs" />
+          <span className="w-1.5 h-4.5 bg-[#0D1B3E] dark:bg-slate-400 -skew-x-12 inline-block rounded-xs" />
         </span>
-        <h2 className="text-[18px] sm:text-[20px] font-extrabold text-[#0D1B3E] dark:text-white border-b-2 border-[#D90429] pb-0.5 truncate">
+        <h2 className="text-[17px] sm:text-[18.5px] font-extrabold text-[#0D1B3E] dark:text-white border-b-2 border-[#D90429] pb-0.5 truncate">
           {title}
         </h2>
       </div>
@@ -142,10 +153,10 @@ function SectionHeading({ title, actionLabel, onAction }: SectionHeadingProps) {
         <button
           type="button"
           onClick={onAction}
-          className="inline-flex items-center gap-1 text-[12.5px] sm:text-[13.5px] font-bold text-[#D90429] hover:underline whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold text-[#D90429] hover:underline whitespace-nowrap shrink-0"
         >
           <span>{actionLabel}</span>
-          <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <ArrowRight className="w-3.5 h-3.5" />
         </button>
       )}
     </div>
@@ -173,7 +184,7 @@ function CategorySpotlightColumn({
   const [lead, ...rest] = items;
 
   return (
-    <div className="min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs flex flex-col">
+    <div className="min-w-0 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 sm:p-4 flex flex-col">
       <SectionHeading
         title={title}
         actionLabel={language === 'hi' ? 'और देखें' : 'More'}
@@ -186,7 +197,7 @@ function CategorySpotlightColumn({
         onClick={() => onOpenArticle(lead)}
         className="group text-left block w-full focus-visible:outline-none"
       >
-        <div className="relative rounded-xl overflow-hidden">
+        <div className="relative rounded-lg overflow-hidden">
           <NewsImage
             src={resolveArticleThumbnail(lead)}
             alt={lead.title}
@@ -198,38 +209,40 @@ function CategorySpotlightColumn({
               lead.category
             )}`}
           >
-            {lead.subcategory || lead.location}
+            {lead.district || lead.subcategory || lead.location}
           </span>
         </div>
-        <h3 className="text-[16.5px] sm:text-[18px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-2.5 line-clamp-2 transition-colors">
+        <h3 className="text-[16px] sm:text-[17px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-2 line-clamp-2 transition-colors">
           {lead.title}
         </h3>
-        <p className="text-[13px] text-slate-600 dark:text-slate-300 mt-1.5 line-clamp-2 leading-relaxed">
+        <p className="text-[12.5px] text-slate-600 dark:text-slate-300 mt-1 line-clamp-2 leading-relaxed">
           {lead.summary}
         </p>
-        <div className="flex items-center gap-3 text-[11.5px] text-slate-500 dark:text-slate-400 mt-2 tabular-nums">
+        <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
           <span className="inline-flex items-center gap-1">
             <Clock className="w-3 h-3" />
             {formatRelativeTime(lead.publishedAt, language)}
           </span>
-          <span className="inline-flex items-center gap-1">
-            <Eye className="w-3 h-3" />
-            {formatViews(lead.views, language)}
-          </span>
+          {lead.views > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <Eye className="w-3 h-3" />
+              {formatViews(lead.views, language)}
+            </span>
+          )}
         </div>
       </button>
 
       {/* Stacked Sub-Stories */}
       {rest.length > 0 && (
-        <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1 flex flex-col justify-between">
+        <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1 flex flex-col justify-between">
           {rest.slice(0, 3).map((story) => (
             <button
               key={story.id}
               type="button"
               onClick={() => onOpenArticle(story)}
-              className="group w-full text-left py-2.5 first:pt-0 last:pb-0 flex items-center gap-3 focus-visible:outline-none"
+              className="group w-full text-left py-2 first:pt-0 last:pb-0 flex items-center gap-2.5 focus-visible:outline-none"
             >
-              <div className="w-24 h-16 rounded-lg overflow-hidden shrink-0">
+              <div className="w-22 h-15 rounded-lg overflow-hidden shrink-0">
                 <NewsImage
                   src={resolveArticleThumbnail(story)}
                   alt={story.title}
@@ -239,13 +252,17 @@ function CategorySpotlightColumn({
                 />
               </div>
               <div className="min-w-0 flex-1">
-                <h4 className="text-[13.5px] sm:text-[14px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] line-clamp-2 transition-colors">
+                <h4 className="text-[13.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] line-clamp-2 transition-colors">
                   {story.title}
                 </h4>
-                <div className="flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                <div className="flex items-center gap-2 text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                   <span>{formatRelativeTime(story.publishedAt, language)}</span>
-                  <span>·</span>
-                  <span>{formatViews(story.views, language)}</span>
+                  {story.views > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{formatViews(story.views, language)}</span>
+                    </>
+                  )}
                 </div>
               </div>
             </button>
@@ -279,9 +296,9 @@ function CompactCategoryColumn({
   const [lead, ...rest] = items;
 
   return (
-    <div className="min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-xs flex flex-col">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700 mb-3">
-        <h3 className="text-[16px] sm:text-[17px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-1.5 truncate">
+    <div className="min-w-0 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col">
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200 dark:border-slate-700 mb-2.5">
+        <h3 className="text-[15.5px] sm:text-[16.5px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-1.5 truncate">
           <span className="w-1.5 h-4 bg-[#D90429] rounded-xs shrink-0" />
           <span className="truncate">{title}</span>
         </h3>
@@ -299,7 +316,7 @@ function CompactCategoryColumn({
         onClick={() => onOpenArticle(lead)}
         className="group text-left block w-full focus-visible:outline-none"
       >
-        <div className="rounded-xl overflow-hidden">
+        <div className="rounded-lg overflow-hidden">
           <NewsImage
             src={resolveArticleThumbnail(lead)}
             alt={lead.title}
@@ -307,25 +324,25 @@ function CompactCategoryColumn({
             focalPoint={lead.imageFocalPoint}
           />
         </div>
-        <h4 className="text-[14.5px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug mt-2.5 line-clamp-2 transition-colors">
+        <h4 className="text-[14px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug mt-2 line-clamp-2 transition-colors">
           {lead.title}
         </h4>
-        <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block tabular-nums">
-          {formatRelativeTime(lead.publishedAt, language)} ·{' '}
-          {formatViews(lead.views, language)}
+        <span className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 block tabular-nums">
+          {formatRelativeTime(lead.publishedAt, language)}
+          {lead.views > 0 ? ` · ${formatViews(lead.views, language)}` : ''}
         </span>
       </button>
 
       {rest.length > 0 && (
-        <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1">
+        <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1">
           {rest.slice(0, maxSubItems).map((story) => (
             <button
               key={story.id}
               type="button"
               onClick={() => onOpenArticle(story)}
-              className="group w-full text-left py-2 first:pt-0 last:pb-0 flex items-start gap-2 focus-visible:outline-none"
+              className="group w-full text-left py-1.5 first:pt-0 last:pb-0 flex items-start gap-2 focus-visible:outline-none"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#D90429] shrink-0 mt-2" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#D90429] shrink-0 mt-1.5" />
               <div className="min-w-0 flex-1">
                 <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block transition-colors">
                   {story.title}
@@ -349,6 +366,9 @@ export function HomePortal({
   ads,
   settings,
   language,
+  selectedDistrict = 'महासमुंद',
+  onSelectDistrict,
+  onSetPreferredDistrict,
   onOpenArticle,
   onSelectCategory,
   onPlayVideo,
@@ -463,32 +483,35 @@ export function HomePortal({
 
   const latestItems = latestPool.slice(0, latestVisibleCount);
 
-  // Most Read Sidebar (Top 6 by views)
-  const mostRead = useMemo(
-    () => [...published].sort((a, b) => b.views - a.views).slice(0, 6),
-    [published]
+  // Most Read Sidebar (Strictly honest real views — no fake trending numbers)
+  const mostRead = useMemo(() => {
+    const withRealViews = published.filter((a) => (a.views || 0) > 0);
+    if (withRealViews.length >= 4) {
+      return [...withRealViews].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 6);
+    }
+    return published.slice(0, 6);
+  }, [published]);
+  const hasRealMostReadViews = mostRead.some((a) => (a.views || 0) > 0);
+
+  // Preferred District Meta & Matching Local Stories (Zero fabrication)
+  const preferredDistrictMeta = useMemo(
+    () => findDistrictByName(selectedDistrict) || CG_DISTRICTS_META[0],
+    [selectedDistrict]
+  );
+  const preferredDistrictStories = useMemo(
+    () =>
+      published
+        .filter((a) => matchesDistrict(a, preferredDistrictMeta))
+        .slice(0, 4),
+    [published, preferredDistrictMeta]
   );
 
-  // Chhattisgarh News (Expanded to 6 cards: 3 main + 3 compact district cards)
+  // Chhattisgarh News (Latest 6 stories prioritized dynamically by recency)
   const cgCards = useMemo(() => {
-    const preferred = [
-      'cg-cm-vishnudeo-sai-ambikapur-raipur-schedule-29-nov',
-      'cg-mahasamund-alok-chandrakar-20-day-rojgar-band',
-      'cg-bhupesh-baghel-durg-bhilai-program-29-nov',
-      'cg-mahasamund-excise-team-attack',
-      'cg-dhan-kharidi-farmers-relief',
-      'cg-vidhansabha-winter-session',
-    ];
-    const list: Article[] = [];
-    for (const id of preferred) {
-      const found = published.find((a) => a.id === id);
-      if (found) list.push(found);
-    }
-    for (const a of published.filter((x) => x.category === 'chhattisgarh')) {
-      if (list.length >= 6) break;
-      if (!list.some((c) => c.id === a.id)) list.push(a);
-    }
-    return list;
+    const latestCg = published.filter(
+      (x) => x.category === 'chhattisgarh' || x.category === 'dpr-news'
+    );
+    return latestCg.slice(0, 6);
   }, [published]);
 
   // Video & Special Reports Highlight (1 lead video + 3 quick video/special items)
@@ -504,6 +527,66 @@ export function HomePortal({
   const extraVideos = videoPool.slice(1, 4);
 
   // Category Blocks
+  const dprStories = getByCategory('dpr-news', 4);
+  const cgPoliticsStories = useMemo(
+    () =>
+      published
+        .filter(
+          (a) =>
+            (a.category === 'rajneeti' || a.category === 'chhattisgarh') &&
+            (a.location.includes('छत्तीसगढ़') ||
+              a.location.includes('रायपुर') ||
+              Boolean(a.district) ||
+              (a.tags || []).some((t) => t.includes('छत्तीसगढ़') || t.includes('CG')))
+        )
+        .slice(0, 4),
+    [published]
+  );
+  const oppositionStories = useMemo(
+    () =>
+      published
+        .filter((a) => {
+          const hay = `${a.title} ${a.summary} ${(a.tags || []).join(' ')}`.toLowerCase();
+          return (
+            hay.includes('कांग्रेस') ||
+            hay.includes('विपक्ष') ||
+            hay.includes('आदिवासी') ||
+            hay.includes('विरोध') ||
+            hay.includes('rjd') ||
+            hay.includes('dmk') ||
+            hay.includes('opposition')
+          );
+        })
+        .slice(0, 4),
+    [published]
+  );
+  const crimeStories = useMemo(
+    () =>
+      published
+        .filter(
+          (a) =>
+            a.category === 'apradh' ||
+            /पुलिस|गिरफ्तार|हत्या|हाईकोर्ट|सुप्रीम कोर्ट|कोर्ट|गबन|जांच/.test(
+              `${a.title} ${(a.tags || []).join(' ')}`
+            )
+        )
+        .slice(0, 4),
+    [published]
+  );
+  const agriStories = useMemo(
+    () =>
+      published
+        .filter(
+          (a) =>
+            a.category === 'krishi' ||
+            /धान|किसान|कृषि|फसल|मंडी|खरीदी|सिंचाई/.test(
+              `${a.title} ${(a.tags || []).join(' ')}`
+            )
+        )
+        .slice(0, 4),
+    [published]
+  );
+  const specialReportStories = getByCategory('special-reports', 4);
   const deshStories = getByCategory('desh', 4);
   const rajneetiStories = getByCategory('rajneeti', 4);
   const duniyaStories = getByCategory('duniya', 4);
@@ -527,7 +610,7 @@ export function HomePortal({
         a.category === 'explainer' ||
         a.category === 'special-reports'
     );
-    return (picks.length >= 6 ? picks : published).slice(0, 6);
+    return (picks.length >= 4 ? picks : published).slice(0, 6);
   }, [published]);
 
   const factChecks = getByCategory('fact-check', 3);
@@ -540,23 +623,25 @@ export function HomePortal({
 
   const quickCategoryTiles = [
     { slug: 'chhattisgarh', labelHi: 'छत्तीसगढ़', labelEn: 'Chhattisgarh', icon: <ChhattisgarhIcon /> },
+    { slug: 'dpr-news', labelHi: 'DPR शासन', labelEn: 'CG DPR', icon: <Building2 className="w-7 h-7 text-[#0D1B3E] dark:text-sky-300" strokeWidth={1.8} /> },
     { slug: 'desh', labelHi: 'देश', labelEn: 'National', icon: <IndiaMapIcon /> },
-    { slug: 'duniya', labelHi: 'दुनिया', labelEn: 'World', icon: <Globe className="w-7 h-7 text-[#2563EB]" strokeWidth={1.8} /> },
     { slug: 'rajneeti', labelHi: 'राजनीति', labelEn: 'Politics', icon: <Landmark className="w-7 h-7 text-[#DC2626]" strokeWidth={1.8} /> },
+    { slug: 'apradh', labelHi: 'अपराध', labelEn: 'Crime', icon: <Scale className="w-7 h-7 text-[#B91C1C]" strokeWidth={1.8} /> },
+    { slug: 'krishi', labelHi: 'कृषि', labelEn: 'Agri', icon: <Sprout className="w-7 h-7 text-[#15803D]" strokeWidth={1.8} /> },
     { slug: 'business', labelHi: 'बिजनेस', labelEn: 'Business', icon: <BarChart3 className="w-7 h-7 text-[#EA580C]" strokeWidth={1.8} /> },
     { slug: 'khel', labelHi: 'खेल', labelEn: 'Sports', icon: <Trophy className="w-7 h-7 text-[#F59E0B]" strokeWidth={1.8} /> },
     { slug: 'manoranjan', labelHi: 'मनोरंजन', labelEn: 'Entertainment', icon: <Clapperboard className="w-7 h-7 text-[#E11D48]" strokeWidth={1.8} /> },
-    { slug: 'technology', labelHi: 'टेक्नोलॉजी', labelEn: 'Tech', icon: <Cpu className="w-7 h-7 text-[#EA580C]" strokeWidth={1.8} /> },
-    { slug: 'shiksha', labelHi: 'शिक्षा', labelEn: 'Education', icon: <GraduationCap className="w-7 h-7 text-[#1E3A8A]" strokeWidth={1.8} /> },
-    { slug: 'lifestyle', labelHi: 'लाइफस्टाइल', labelEn: 'Lifestyle', icon: <HeartPulse className="w-7 h-7 text-[#DC2626]" strokeWidth={1.8} /> },
+    { slug: 'technology', labelHi: 'टेक्नोलॉजी', labelEn: 'Tech', icon: <Cpu className="w-7 h-7 text-[#2563EB]" strokeWidth={1.8} /> },
   ];
 
   const latestFilterTabs = [
     { slug: 'all', label: language === 'hi' ? 'सभी ताज़ा' : 'All Latest' },
     { slug: 'chhattisgarh', label: language === 'hi' ? 'छत्तीसगढ़' : 'CG' },
+    { slug: 'dpr-news', label: language === 'hi' ? 'DPR शासन' : 'CG DPR' },
     { slug: 'desh', label: language === 'hi' ? 'देश' : 'National' },
-    { slug: 'duniya', label: language === 'hi' ? 'दुनिया' : 'World' },
     { slug: 'rajneeti', label: language === 'hi' ? 'राजनीति' : 'Politics' },
+    { slug: 'apradh', label: language === 'hi' ? 'अपराध व कानून' : 'Crime' },
+    { slug: 'krishi', label: language === 'hi' ? 'कृषि' : 'Agriculture' },
     { slug: 'business', label: language === 'hi' ? 'बिजनेस' : 'Business' },
     { slug: 'khel', label: language === 'hi' ? 'खेल' : 'Sports' },
     { slug: 'technology', label: language === 'hi' ? 'टेक्नोलॉजी' : 'Tech' },
@@ -565,16 +650,21 @@ export function HomePortal({
 
   const hidden = new Set(settings.hiddenSections || []);
 
-  // Ensure legacy Firestore sectionOrder automatically includes newly added sections
+  // Ensure legacy Firestore sectionOrder automatically includes newly added Part 1 sections
   const effectiveOrder = useMemo(() => {
     const saved = settings.sectionOrder || [];
     if (saved.length >= 10) {
       const result = [...saved];
-      if (!result.includes('daily_utility')) {
-        const catIdx = result.indexOf('category_icons');
-        if (catIdx >= 0) result.splice(catIdx + 1, 0, 'daily_utility');
-        else result.splice(Math.min(2, result.length), 0, 'daily_utility');
-      }
+      const ensureAfter = (key: string, afterKey: string) => {
+        if (!result.includes(key)) {
+          const idx = result.indexOf(afterKey);
+          if (idx >= 0) result.splice(idx + 1, 0, key);
+          else result.push(key);
+        }
+      };
+      ensureAfter('dpr_and_politics', 'cg_and_video');
+      ensureAfter('crime_agri_health', 'desh_rajneeti');
+      ensureAfter('daily_utility', 'category_icons');
       const missing = DEFAULT_SECTION_ORDER.filter((k) => !result.includes(k));
       return [...result, ...missing];
     }
@@ -667,16 +757,18 @@ export function HomePortal({
                 {activeSlide.title}
               </h1>
 
-              <div className="mt-3.5 flex items-center justify-between gap-2 text-[12px] text-slate-200">
+              <div className="mt-3 flex items-center justify-between gap-2 text-[12px] text-slate-200">
                 <div className="flex items-center gap-3 tabular-nums">
                   <span className="inline-flex items-center gap-1">
                     <Calendar className="w-3.5 h-3.5" />
                     {formatArticleDateTime(activeSlide.publishedAt, language)}
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Eye className="w-3.5 h-3.5" />
-                    {formatViews(activeSlide.views, language)}
-                  </span>
+                  {activeSlide.views > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <Eye className="w-3.5 h-3.5" />
+                      {formatViews(activeSlide.views, language)}
+                    </span>
+                  )}
                 </div>
 
                 {/* Pagination Pills */}
@@ -735,15 +827,17 @@ export function HomePortal({
                     </h2>
                   </div>
 
-                  <div className="flex items-center gap-3 text-[11.5px] text-slate-500 dark:text-slate-400 mt-2 tabular-nums">
+                  <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
                     <span className="inline-flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       {formatRelativeTime(item.publishedAt, language)}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Eye className="w-3 h-3" />
-                      {formatViews(item.views, language)}
-                    </span>
+                    {item.views > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <Eye className="w-3 h-3" />
+                        {formatViews(item.views, language)}
+                      </span>
+                    )}
                   </div>
                 </div>
               </button>
@@ -890,10 +984,12 @@ export function HomePortal({
                         <Clock className="w-3 h-3" />
                         {formatRelativeTime(item.publishedAt, language)}
                       </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
-                        {formatViews(item.views, language)}
-                      </span>
+                      {item.views > 0 && (
+                        <span className="inline-flex items-center gap-1">
+                          <Eye className="w-3 h-3" />
+                          {formatViews(item.views, language)}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </button>
@@ -935,12 +1031,18 @@ export function HomePortal({
             onAction={onOpenAdvertise}
           />
 
-          <div className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-xs">
-            <div className="bg-[#0D1B3E] text-white px-4 py-3 flex items-center justify-between gap-2">
+          <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+            <div className="bg-[#0D1B3E] text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Flame className="w-4 h-4 text-[#F87171]" />
-                <h3 className="text-[15.5px] font-extrabold">
-                  {language === 'hi' ? 'सबसे ज्यादा पढ़ी गईं' : 'Most Read'}
+                <h3 className="text-[15px] font-extrabold">
+                  {hasRealMostReadViews
+                    ? language === 'hi'
+                      ? 'सबसे ज्यादा पढ़ी गईं'
+                      : 'Most Read'
+                    : language === 'hi'
+                    ? 'प्रमुख चर्चित खबरें'
+                    : 'Featured Stories'}
                 </h3>
               </div>
               <span className="text-[11px] font-semibold text-slate-300">
@@ -948,28 +1050,37 @@ export function HomePortal({
               </span>
             </div>
 
-            <div className="divide-y divide-slate-100 dark:divide-slate-700/80 px-4 py-1">
+            <div className="divide-y divide-slate-100 dark:divide-slate-700/80 px-3.5 py-1">
               {mostRead.map((story, idx) => (
                 <button
                   key={story.id}
                   type="button"
                   onClick={() => onOpenArticle(story)}
-                  className="group w-full text-left py-2.5 flex items-start gap-2.5 focus-visible:outline-none"
+                  className="group w-full text-left py-2 flex items-start gap-2.5 focus-visible:outline-none"
                 >
-                  <span className="text-[17px] font-black text-[#D90429]/80 leading-none mt-0.5 w-5 shrink-0 tabular-nums">
+                  <span className="text-[16px] font-black text-[#D90429]/80 leading-none mt-0.5 w-5 shrink-0 tabular-nums">
                     {idx + 1}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <span className="text-[13.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block transition-colors">
+                    <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block transition-colors">
                       {story.title}
                     </span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 inline-flex items-center gap-2 tabular-nums">
+                    <span className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 inline-flex items-center gap-1.5 tabular-nums">
                       <span>{getCategoryName(story.category, categories, language)}</span>
-                      <span>·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
-                        {formatViews(story.views, language)}
-                      </span>
+                      {story.views > 0 ? (
+                        <>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Eye className="w-3 h-3" />
+                            {formatViews(story.views, language)}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span>·</span>
+                          <span>{formatRelativeTime(story.publishedAt, language)}</span>
+                        </>
+                      )}
                     </span>
                   </div>
                 </button>
@@ -983,35 +1094,131 @@ export function HomePortal({
     cg_and_video: () => (
       <section
         key="cg_and_video"
-        aria-label="छत्तीसगढ़ की खबरें और वीडियो न्यूज़"
-        className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch"
+        aria-label="छत्तीसगढ़ की खबरें, 33 जिला चयन और वीडियो न्यूज़"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
       >
-        {/* Left 8 cols: छत्तीसगढ़ की खबरें (Expanded to 6 stories!) */}
-        <div className="lg:col-span-8 min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs flex flex-col">
+        {/* Left 8 cols: छत्तीसगढ़ की खबरें + 33-District Interactive Selector */}
+        <div className="lg:col-span-8 min-w-0 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 sm:p-4 flex flex-col">
           <SectionHeading
-            title={language === 'hi' ? 'छत्तीसगढ़ की खबरें (33 जिले)' : 'Chhattisgarh News (33 Districts)'}
-            actionLabel={language === 'hi' ? 'सभी 33 जिले' : 'All 33 Districts'}
+            title={language === 'hi' ? 'छत्तीसगढ़ विशेष (सभी 33 जिले)' : 'Chhattisgarh News (All 33 Districts)'}
+            actionLabel={language === 'hi' ? 'सभी छत्तीसगढ़ खबरें' : 'All CG News'}
             onAction={() => onSelectCategory('chhattisgarh')}
           />
 
-          {/* Horizontal Quick Access Strip for all 33 Chhattisgarh Districts */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-3 mb-3 border-b border-slate-100 dark:border-slate-700/80">
-            {(categories.find((c) => c.slug === 'chhattisgarh')?.subcategories || []).map(
-              (dist) => (
+          {/* Compact Preferred District Selector Bar (Persisted Locally — No Login Required) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 mb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <MapPin className="w-4 h-4 text-[#D90429] shrink-0" />
+              <span className="text-[12px] font-bold text-[#0D1B3E] dark:text-slate-200 whitespace-nowrap">
+                मेरा जिला चुनें:
+              </span>
+              <select
+                aria-label="अपना जिला चुनें"
+                value={preferredDistrictMeta.nameHi}
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  onSetPreferredDistrict?.(chosen);
+                }}
+                className="h-8 px-2.5 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0F172A] text-[12.5px] font-bold text-[#0D1B3E] dark:text-white focus:outline-none focus:border-[#D90429]"
+              >
+                {CG_DISTRICTS_META.map((d) => (
+                  <option key={d.slug} value={d.nameHi}>
+                    {d.nameHi} ({d.divisionHi})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onSelectDistrict
+                  ? onSelectDistrict(preferredDistrictMeta.slug)
+                  : onSelectCategory('chhattisgarh', preferredDistrictMeta.nameHi)
+              }
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#D90429] hover:bg-[#B80322] text-white text-[11.5px] font-bold transition-colors whitespace-nowrap"
+            >
+              <span>{preferredDistrictMeta.nameHi} जिला पेज खोलें</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Preferred District Local Highlights (Only shown if verified published stories exist) */}
+          {preferredDistrictStories.length > 0 && (
+            <div className="mb-3 pb-3 border-b border-slate-100 dark:border-slate-700/80">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-[11.5px] font-extrabold text-[#D90429] uppercase tracking-wide">
+                  आपके जिले ({preferredDistrictMeta.nameHi}) की ताज़ा खबरें
+                </span>
                 <button
-                  key={dist}
                   type="button"
-                  onClick={() => onSelectCategory('chhattisgarh', dist)}
-                  className="px-2.5 py-1 rounded-lg bg-[#F4F6FA] dark:bg-slate-800 hover:bg-[#D90429] text-[#0D1B3E] dark:text-slate-200 hover:text-white text-[12px] font-bold whitespace-nowrap transition-colors shrink-0"
+                  onClick={() =>
+                    onSelectDistrict
+                      ? onSelectDistrict(preferredDistrictMeta.slug)
+                      : onSelectCategory('chhattisgarh', preferredDistrictMeta.nameHi)
+                  }
+                  className="text-[11.5px] font-bold text-[#0D1B3E] dark:text-sky-300 hover:underline"
                 >
-                  {dist}
+                  सभी {preferredDistrictMeta.nameHi} समाचार →
                 </button>
-              )
-            )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {preferredDistrictStories.slice(0, 2).map((distArt) => (
+                  <button
+                    key={distArt.id}
+                    type="button"
+                    onClick={() => onOpenArticle(distArt)}
+                    className="group text-left flex items-center gap-2.5 p-2 rounded-lg bg-red-50/50 dark:bg-slate-800/70 border border-red-100 dark:border-slate-700 hover:border-[#D90429]/50 transition-colors"
+                  >
+                    <div className="w-18 h-13 rounded overflow-hidden shrink-0">
+                      <NewsImage
+                        src={resolveArticleThumbnail(distArt)}
+                        alt={distArt.title}
+                        aspectClass="w-full h-full"
+                        className="w-full h-full"
+                        focalPoint={distArt.imageFocalPoint}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-[12.5px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug line-clamp-2">
+                        {distArt.title}
+                      </h4>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 block">
+                        {formatRelativeTime(distArt.publishedAt, language)}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Horizontal Quick Access Strip for all 33 Chhattisgarh Districts */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 mb-3 border-b border-slate-100 dark:border-slate-700/80">
+            {CG_DISTRICTS_META.map((dist) => {
+              const isSelected = dist.nameHi === preferredDistrictMeta.nameHi;
+              return (
+                <button
+                  key={dist.slug}
+                  type="button"
+                  onClick={() =>
+                    onSelectDistrict
+                      ? onSelectDistrict(dist.slug)
+                      : onSelectCategory('chhattisgarh', dist.nameHi)
+                  }
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold whitespace-nowrap transition-colors shrink-0 ${
+                    isSelected
+                      ? 'bg-[#0D1B3E] text-white'
+                      : 'bg-[#F4F6FA] dark:bg-slate-800 hover:bg-[#D90429] text-[#0D1B3E] dark:text-slate-200 hover:text-white'
+                  }`}
+                >
+                  {dist.nameHi}
+                </button>
+              );
+            })}
           </div>
 
           {/* Top 3 Photo Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             {cgCards.slice(0, 3).map((card) => (
               <article key={card.id} className="flex flex-col min-w-0">
                 <button
@@ -1019,31 +1226,33 @@ export function HomePortal({
                   onClick={() => onOpenArticle(card)}
                   className="group text-left flex flex-col flex-1 focus-visible:outline-none"
                 >
-                  <div className="relative rounded-xl overflow-hidden">
+                  <div className="relative rounded-lg overflow-hidden">
                     <NewsImage
                       src={resolveArticleThumbnail(card)}
                       alt={card.title}
                       aspectClass="aspect-[16/10]"
                       focalPoint={card.imageFocalPoint}
                     />
-                    <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-[#D90429] text-white text-[11px] font-bold">
-                      {card.subcategory || 'छत्तीसगढ़'}
+                    <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-[#D90429] text-white text-[10.5px] font-bold">
+                      {card.district || card.subcategory || 'छत्तीसगढ़'}
                     </span>
                   </div>
 
-                  <h3 className="text-[15px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.38] mt-2.5 line-clamp-2 transition-colors">
+                  <h3 className="text-[14.5px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-2 line-clamp-2 transition-colors">
                     {card.title}
                   </h3>
 
-                  <div className="mt-auto pt-2 flex items-center gap-3 text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  <div className="mt-auto pt-1.5 flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="w-3 h-3" />
                       {formatArticleDateShort(card.publishedAt, language)}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Eye className="w-3 h-3" />
-                      {formatViews(card.views, language)}
-                    </span>
+                    {card.views > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <Eye className="w-3 h-3" />
+                        {formatViews(card.views, language)}
+                      </span>
+                    )}
                   </div>
                 </button>
               </article>
@@ -1052,15 +1261,15 @@ export function HomePortal({
 
           {/* Bottom 3 Compact District Cards */}
           {cgCards.length > 3 && (
-            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-700/80 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-700/80 grid grid-cols-1 sm:grid-cols-3 gap-3">
               {cgCards.slice(3, 6).map((card) => (
                 <button
                   key={card.id}
                   type="button"
                   onClick={() => onOpenArticle(card)}
-                  className="group text-left flex items-start gap-2.5 p-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 hover:bg-red-50/60 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none"
+                  className="group text-left flex items-start gap-2.5 p-2 rounded-lg bg-slate-50/80 dark:bg-slate-800/60 hover:bg-red-50/60 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none"
                 >
-                  <div className="w-20 h-16 rounded-lg overflow-hidden shrink-0">
+                  <div className="w-18 h-14 rounded overflow-hidden shrink-0">
                     <NewsImage
                       src={resolveArticleThumbnail(card)}
                       alt={card.title}
@@ -1071,9 +1280,9 @@ export function HomePortal({
                   </div>
                   <div className="min-w-0 flex-1">
                     <span className="text-[10.5px] font-bold text-[#D90429] block truncate">
-                      {card.subcategory || card.location}
+                      {card.district || card.subcategory || card.location}
                     </span>
-                    <h4 className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 mt-0.5">
+                    <h4 className="text-[12.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 mt-0.5">
                       {card.title}
                     </h4>
                   </div>
@@ -1188,11 +1397,61 @@ export function HomePortal({
       </section>
     ),
 
+    dpr_and_politics: () => {
+      const cols = [
+        dprStories.length > 0 && (
+          <CompactCategoryColumn
+            key="dpr"
+            title={language === 'hi' ? 'छत्तीसगढ़ DPR व शासन' : 'CG DPR & Governance'}
+            slug="dpr-news"
+            items={dprStories}
+            language={language}
+            onOpenArticle={onOpenArticle}
+            onSelectCategory={onSelectCategory}
+          />
+        ),
+        cgPoliticsStories.length > 0 && (
+          <CompactCategoryColumn
+            key="cg-pol"
+            title={language === 'hi' ? 'छत्तीसगढ़ राजनीति' : 'Chhattisgarh Politics'}
+            slug="rajneeti"
+            items={cgPoliticsStories}
+            language={language}
+            onOpenArticle={onOpenArticle}
+            onSelectCategory={onSelectCategory}
+          />
+        ),
+        oppositionStories.length > 0 && (
+          <CompactCategoryColumn
+            key="opp"
+            title={language === 'hi' ? 'विपक्ष एवं जनमुद्दे' : 'Opposition & Public Issues'}
+            slug="rajneeti"
+            items={oppositionStories}
+            language={language}
+            onOpenArticle={onOpenArticle}
+            onSelectCategory={onSelectCategory}
+          />
+        ),
+      ].filter(Boolean);
+      if (cols.length === 0) return null;
+      return (
+        <section
+          key="dpr_and_politics"
+          aria-label="छत्तीसगढ़ शासन, राजनीति और विपक्ष समाचार"
+          className={`grid grid-cols-1 ${
+            cols.length === 3 ? 'md:grid-cols-3' : cols.length === 2 ? 'md:grid-cols-2' : ''
+          } gap-4 items-stretch`}
+        >
+          {cols}
+        </section>
+      );
+    },
+
     desh_rajneeti: () => (
       <section
         key="desh_rajneeti"
-        aria-label="देश और राजनीति समाचार"
-        className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch"
+        aria-label="देश और राष्ट्रीय राजनीति समाचार"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch"
       >
         <CategorySpotlightColumn
           title={language === 'hi' ? 'देश की प्रमुख खबरें' : 'National News'}
@@ -1203,7 +1462,7 @@ export function HomePortal({
           onSelectCategory={onSelectCategory}
         />
         <CategorySpotlightColumn
-          title={language === 'hi' ? 'राजनीति एवं संसद' : 'Politics & Parliament'}
+          title={language === 'hi' ? 'राष्ट्रीय राजनीति एवं संसद' : 'National Politics & Parliament'}
           slug="rajneeti"
           items={rajneetiStories}
           language={language}
@@ -1212,6 +1471,56 @@ export function HomePortal({
         />
       </section>
     ),
+
+    crime_agri_health: () => {
+      const cols = [
+        crimeStories.length > 0 && (
+          <CompactCategoryColumn
+            key="crime"
+            title={language === 'hi' ? 'अपराध, पुलिस व कानून' : 'Crime & Law'}
+            slug="apradh"
+            items={crimeStories}
+            language={language}
+            onOpenArticle={onOpenArticle}
+            onSelectCategory={onSelectCategory}
+          />
+        ),
+        agriStories.length > 0 && (
+          <CompactCategoryColumn
+            key="agri"
+            title={language === 'hi' ? 'कृषि, धान खरीदी व किसान' : 'Agriculture & Farmers'}
+            slug="krishi"
+            items={agriStories}
+            language={language}
+            onOpenArticle={onOpenArticle}
+            onSelectCategory={onSelectCategory}
+          />
+        ),
+        specialReportStories.length > 0 && (
+          <CompactCategoryColumn
+            key="special"
+            title={language === 'hi' ? 'विशेष रिपोर्ट्स' : 'Special Reports'}
+            slug="special-reports"
+            items={specialReportStories}
+            language={language}
+            onOpenArticle={onOpenArticle}
+            onSelectCategory={onSelectCategory}
+          />
+        ),
+      ].filter(Boolean);
+      if (cols.length === 0) return null;
+      return (
+        <section
+          key="crime_agri_health"
+          aria-label="अपराध, कृषि और विशेष रिपोर्ट्स"
+          className={`grid grid-cols-1 ${
+            cols.length === 3 ? 'md:grid-cols-3' : cols.length === 2 ? 'md:grid-cols-2' : ''
+          } gap-4 items-stretch`}
+        >
+          {cols}
+        </section>
+      );
+    },
 
     duniya_business: () => (
       <section
@@ -1605,7 +1914,7 @@ export function HomePortal({
   };
 
   return (
-    <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 py-4 space-y-5 pb-20 md:pb-12">
+    <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-4 py-3 space-y-4 pb-18 md:pb-10">
       {effectiveOrder
         .filter((key) => !hidden.has(key) && sectionRenderers[key])
         .map((key) => sectionRenderers[key]())}
@@ -1613,7 +1922,7 @@ export function HomePortal({
       {recentArticles.length > 0 && (
         <section
           aria-label="हाल ही में पढ़ी गईं खबरें"
-          className="bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 shadow-xs"
+          className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 sm:p-4"
         >
           <SectionHeading
             title={language === 'hi' ? 'हाल ही में पढ़ी गईं खबरें' : 'Recently Viewed Articles'}

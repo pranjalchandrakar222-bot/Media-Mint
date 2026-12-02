@@ -1,0 +1,1498 @@
+# MediaMintNews – Complete Master Website Upgrade & Improvement Prompt
+
+You are a senior full-stack developer, news portal architect, political news editor, SEO specialist, Firebase expert, security engineer, performance optimization specialist, and UI/UX designer.
+
+I have an existing Hindi digital news portal named **MediaMintNews**.
+
+Your task is to thoroughly inspect, audit, improve, and upgrade the EXISTING website and its source code.
+
+This is a complete professional upgrade, not a new website development project.
+
+---
+
+# PART 1 – EXISTING PROJECT AND NON-NEGOTIABLE INSTRUCTIONS
+
+The existing project uses:
+
+- React 19
+- TypeScript
+- Vite
+- Tailwind CSS
+- Firebase Authentication
+- Cloud Firestore
+- Firebase Hosting
+- Google Analytics 4
+- Custom Admin CMS
+- SEO Pre-rendering
+
+Important instructions:
+
+1. Do not create a new website from scratch.
+2. Do not unnecessarily redesign the existing website.
+3. Preserve the existing MediaMintNews brand identity, logo, colors, typography and visual language.
+4. Preserve the existing Firebase project and working database structure.
+5. Preserve the existing authorized Admin Login.
+6. Do not delete existing genuine published news.
+7. Do not overwrite existing administrator edits.
+8. Do not replace working features with demo functionality.
+9. Do not introduce paid APIs, paid backend services or mandatory Google Cloud Billing without my prior approval.
+10. Maintain compatibility with Firebase Spark Plan wherever technically possible.
+11. Before changing any code, inspect the complete existing project.
+12. Prepare a backup and rollback plan.
+13. Identify all existing errors and broken functionality.
+14. Implement changes in phases and test every phase.
+15. Do not claim that a feature works unless it has actually been tested.
+
+The website must remain lightweight, fast, secure, professional and suitable for a growing Hindi news portal.
+
+# PART 2 – NEWS COVERAGE STRATEGY
+
+MediaMintNews must follow this editorial coverage strategy:
+
+- 60% Chhattisgarh News
+- 40% National News (India)
+
+This is an editorial target, not a requirement to publish artificial or irrelevant news to maintain a numerical ratio.
+
+## A. Chhattisgarh Coverage – 60%
+
+Cover all 33 districts of Chhattisgarh.
+
+Include:
+
+1. State Politics
+2. Government News
+3. Opposition News
+4. BJP News
+5. Congress News
+6. JCCJ and other regional political parties
+7. AAP, BSP, CPI, CPI(M) and other relevant political parties
+8. Chief Minister and Cabinet
+9. Ministers and MLAs
+10. MPs and local representatives
+11. Chhattisgarh Legislative Assembly
+12. District Administration
+13. Crime and Police News
+14. Education
+15. Government Jobs
+16. CGPSC
+17. CG Vyapam
+18. CGBSE
+19. Health
+20. Agriculture
+21. Paddy Procurement
+22. Mandi Rates
+23. Business and Industry
+24. Mining and Natural Resources
+25. Tribal and Forest Areas
+26. Women and Child Development
+27. Rural Development
+28. Infrastructure
+29. Roads and Transport
+30. Local Government
+31. Tourism
+32. Culture and Festivals
+33. Local Public Issues
+34. Sports
+35. Weather and Disaster Updates
+
+Create dedicated coverage for every district, including district-level administration, political activities, public issues and local events.
+
+## B. National Coverage – 40%
+
+Cover:
+
+1. National Politics
+2. BJP
+3. Indian National Congress
+4. AAP
+5. Other National and Regional Political Parties
+6. Prime Minister and Union Cabinet
+7. Parliament
+8. Lok Sabha
+9. Rajya Sabha
+10. Opposition Leaders
+11. Election Commission
+12. Elections and Political Developments
+13. Supreme Court
+14. Important High Court Decisions
+15. National Crime
+16. Education
+17. Employment
+18. Economy
+19. Business
+20. Agriculture
+21. Defence
+22. Foreign Affairs
+23. International News
+24. Sports and Cricket
+25. Science and Technology
+
+# PART 3 – NEWS SOURCE MANAGEMENT AND MANUAL NEWS WORKFLOW
+
+IMPORTANT: Do not implement paid news APIs, mandatory API integrations, automatic website scraping or background news-fetching services.
+
+I want to manage news sources manually.
+
+Create a professional News Source Manager in the Admin Panel.
+
+## Suggested Chhattisgarh Sources
+
+Include these sources as configurable entries, after verifying their official websites:
+
+- Chhattisgarh Government Portal
+- Chhattisgarh Directorate of Public Relations (DPR)
+- Chief Minister's Office
+- Chhattisgarh Legislative Assembly
+- Chhattisgarh Police
+- District Collector Offices
+- District Administration Websites
+- Chhattisgarh Election Office
+- Chhattisgarh High Court
+- CGPSC
+- CG Vyapam
+- CGBSE
+- Agriculture Department
+- Health Department
+- Education Department
+- Home Department
+- Finance Department
+- Forest Department
+- Mining Department
+- Women and Child Development Department
+
+## Suggested National Sources
+
+- Press Information Bureau (PIB)
+- PM India
+- Lok Sabha
+- Rajya Sabha
+- Election Commission of India
+- Supreme Court of India
+- Ministry of Home Affairs
+- Ministry of Finance
+- Ministry of Education
+- Ministry of Agriculture
+- Ministry of Health
+- Ministry of Defence
+
+## Political Party Sources
+
+Add configurable official source entries for:
+
+- BJP
+- Indian National Congress
+- AAP
+- BSP
+- CPI
+- CPI(M)
+- JCCJ
+- Other relevant regional and national parties
+
+Verify the current official websites and public press-release sections before adding their URLs.
+
+Do not assume that official government sources alone represent the complete political picture.
+
+## Cricket News Sources
+
+Add:
+
+- BCCI
+- ICC
+- IPL official website
+- Other verified cricket organizations
+
+## News Source Manager Features
+
+Each source must support:
+
+- Source Name
+- Official Website URL
+- News Category
+- District
+- Political Party (if applicable)
+- Source Type
+- Source Description
+- Active / Inactive Status
+- Photo Usage Permission
+- Last Checked Date
+- Source Reliability Notes
+
+Admin must be able to manually open a source, read its press releases, copy the relevant URL or content, and submit it to the AI-assisted News Editor.
+
+## Manual News Import
+
+Create a Manual News Import tool.
+
+Admin should be able to:
+
+1. Paste a press release URL.
+2. Paste original press release text.
+3. Upload an authorized source document.
+4. Add original source details.
+5. Attach an original image if authorized.
+6. Ask Gemini to prepare an original Hindi news story from the supplied material.
+7. Review and edit the resulting article.
+8. Save it as a draft.
+9. Submit it for editorial approval.
+10. Publish it after authorization.
+
+Do not create an automatic background news-fetching system.
+
+Do not scrape websites without authorization.
+
+Never fabricate facts, statements, quotations, dates, names or sources.
+
+# PART 4 – AI-ASSISTED NEWS WRITING
+
+Create a professional AI-assisted News Writing System.
+
+The AI should transform supplied press releases, official documents and verified source material into original Hindi news stories.
+
+For every news story, generate:
+
+- Professional Headline
+- Alternative Headline
+- Subheadline
+- News Introduction
+- Complete News Article
+- Relevant Background
+- Important Facts
+- Source Attribution
+- Image Caption
+- SEO Title
+- Meta Description
+- Focus Keyword
+- Related Tags
+- Suggested Category
+- Suggested District
+- Suggested Social Media Caption
+
+Use natural, professional Hindi journalism language.
+
+Do not merely translate government press releases word for word.
+
+Do not exaggerate or sensationalize headlines.
+
+Do not add unsupported claims.
+
+Clearly distinguish between:
+
+- Confirmed Facts
+- Official Claims
+- Political Allegations
+- Opposition Responses
+- Independent Analysis
+- Editorial Opinion
+
+Every controversial or politically sensitive article must remain pending editorial approval.
+
+## Editorial Workflow
+
+Draft → AI Assisted → Pending Review → Approved → Published
+
+Only authorized users may approve and publish.
+
+Add:
+
+- Article Revision History
+- Correction History
+- Editorial Audit Logs
+- Source Verification Status
+- Author Information
+- Last Updated Information
+
+# PART 5 – POLITICAL NEWS AND UNBIASED JOURNALISM
+
+Political news is an important focus of MediaMintNews.
+
+Build a dedicated political coverage system.
+
+Include:
+
+- BJP
+- Congress
+- JCCJ
+- AAP
+- BSP
+- CPI
+- CPI(M)
+- Other active political parties
+- Independent candidates
+- Government representatives
+- Opposition representatives
+
+Every relevant political party must receive fair editorial coverage.
+
+Do not favor the ruling party.
+
+Do not favor the opposition.
+
+Do not automatically give every party identical numbers of articles. Coverage must be based on public importance, relevance and verified newsworthiness.
+
+## Political News Features
+
+1. Party-wise News.
+2. Leader-wise News.
+3. Constituency-wise News.
+4. District-wise Political News.
+5. Assembly News.
+6. Parliament News.
+7. Government Decisions.
+8. Opposition Statements.
+9. Political Reactions.
+10. Election Updates.
+11. Manifesto and Policy Coverage.
+12. Public Accountability Reports.
+
+Create political profiles for major public representatives.
+
+Profiles may include verified public information such as:
+
+- Name
+- Public Position
+- Political Party
+- Constituency
+- Public Career Information
+- Relevant News
+- Public Statements
+- Official Source Links
+
+Do not publish private personal information.
+
+## Political Fact Checking
+
+Create a separate Fact Check section.
+
+Support verification of:
+
+- Political Statements
+- Government Claims
+- Opposition Claims
+- Viral Social Media Posts
+- Viral Videos
+- Misleading Images
+- Public Policy Claims
+
+Every fact-check must include:
+
+- Original Claim
+- Claim Source
+- Verification Evidence
+- Supporting References
+- Conclusion
+- Publication Date
+- Last Updated Date
+
+Never label an allegation or disputed claim as proven fact without sufficient evidence.
+
+# PART 6 – CRIME AND PUBLIC INTEREST NEWS
+
+Create a dedicated Crime News section.
+
+Cover:
+
+- Murder
+- Theft
+- Robbery
+- Cybercrime
+- Fraud
+- Missing Persons
+- Police Action
+- Arrests
+- Court Proceedings
+- Road Accidents
+- Public Safety
+
+Prefer verified police releases, official court documents and reliable reporting.
+
+Important editorial rules:
+
+1. Never automatically label an accused person as guilty.
+2. Respect the presumption of innocence.
+3. Do not expose victims' private information.
+4. Follow applicable legal restrictions on reporting.
+5. Do not publish unverified allegations.
+6. Keep sensitive crime news under mandatory editorial review.
+
+# PART 7 – CHHATTISGARH SPECIAL INFORMATION PORTAL
+
+Build a dedicated Chhattisgarh information section.
+
+The goal is to make MediaMintNews useful for daily life, not just reading news.
+
+## A. District Information
+
+Create dedicated pages for all 33 districts.
+
+Include:
+
+- Latest District News
+- Local Political News
+- Administration Updates
+- Collector and SP News
+- Government Jobs
+- Education
+- Health
+- Agriculture
+- Local Events
+- Public Issues
+- Weather
+- Tourism
+- Transport Information
+
+Allow users to select their preferred district.
+
+Remember their preference locally without requiring mandatory login.
+
+## B. Government Jobs and Education
+
+Create dedicated sections for:
+
+- CGPSC
+- CG Vyapam
+- Police Recruitment
+- Teacher Recruitment
+- Government Recruitment
+- Private Job Updates
+- Admit Cards
+- Results
+- Examination Timetables
+- Scholarships
+- College Admissions
+- CGBSE Board Updates
+
+Every job listing must include:
+
+- Recruiting Organization
+- Post Name
+- Number of Vacancies
+- Qualification
+- Age Limit
+- Application Start Date
+- Last Date
+- Application Fee (if applicable)
+- Official Notification
+- Official Application Link
+- Last Verified Date
+
+Clearly mark expired vacancies.
+
+Never fabricate recruitment notices or deadlines.
+
+## C. Agriculture and Farmer Information
+
+Create a Farmer Information section.
+
+Include:
+
+- Paddy Procurement
+- MSP Information
+- Mandi Rates
+- Crop Prices
+- Agricultural Schemes
+- Fertilizer and Seeds Information
+- Irrigation Projects
+- Weather Alerts
+- Government Agriculture Announcements
+
+Separate official MSP from actual local market prices.
+
+Do not show estimated mandi prices as verified live rates.
+
+## D. Government Scheme Information
+
+Include:
+
+- Scheme Name
+- Eligibility
+- Benefits
+- Required Documents
+- Application Process
+- Official Application Link
+- Department
+- Last Verified Date
+
+Clearly identify outdated or closed schemes.
+
+## E. Other Chhattisgarh Features
+
+Add configurable sections for:
+
+- Chhattisgarh Tourism
+- Local Events
+- Cultural Festivals
+- Tribal and Forest News
+- Local Business
+- Industry and Mining
+- Public Transport
+- Government Holidays
+- Emergency Helplines
+- Blood Bank Information
+- Legal Awareness
+- Public Services
+
+All public contact information must be verified before publication.
+
+# PART 8 – PUBLIC PROBLEM REPORTING SYSTEM
+
+Create a dedicated section named:
+
+**जनता की आवाज़ – Public Voice**
+
+Allow citizens to submit local problems.
+
+Examples:
+
+- Road Damage
+- Water Supply
+- Electricity
+- Sanitation
+- Government Hospital Issues
+- School Issues
+- Corruption Allegations
+- Local Infrastructure
+- Public Service Complaints
+
+Submission Form:
+
+- Name (optional where appropriate)
+- Contact Information (optional where appropriate)
+- District
+- Block / City
+- Problem Category
+- Problem Description
+- Location
+- Supporting Images
+- Consent for Publication
+
+Create an Admin Moderation Workflow:
+
+Submitted → Under Review → Verified → Approved → Published → Resolved / Closed
+
+Important:
+
+- Citizen submissions must never publish automatically.
+- Protect private information.
+- Obtain consent before publishing identifiable information.
+- Clearly distinguish allegations from verified facts.
+- Allow correction and removal requests.
+- Never expose sensitive personal information.
+
+# PART 9 – GOVERNMENT PROJECT TRACKER
+
+Create a Government Project Tracker for Chhattisgarh.
+
+Allow administrators to add verified projects.
+
+Fields:
+
+- Project Name
+- District
+- Location
+- Department
+- Project Cost
+- Approval Date
+- Starting Date
+- Expected Completion Date
+- Project Status
+- Official Reference
+- Progress Images
+- Last Updated Date
+
+Status:
+
+- Proposed
+- Approved
+- Under Construction
+- Delayed
+- Completed
+- Cancelled
+
+Do not automatically calculate or invent project completion percentages.
+
+# PART 10 – GOLD AND SILVER PRICE SECTION
+
+The existing Gold/Silver Rates section currently displays news instead of actual prices.
+
+Fix this functionality.
+
+Create a proper dedicated Gold and Silver Rates section.
+
+Display:
+
+- 24 Carat Gold Price per 10 grams
+- 22 Carat Gold Price per 10 grams
+- 18 Carat Gold Price per 10 grams
+- Silver Price per kilogram
+- Price Increase / Decrease
+- Previous Price
+- Current Price
+- Last Updated Time
+- Source Name
+
+Allow city-wise prices when reliable data is available.
+
+## Data Source Requirements
+
+First investigate legitimate free sources and free APIs.
+
+Do not purchase a paid API.
+
+Prefer:
+
+1. Official or authorized free data feeds.
+2. Free embeddable widgets with permitted usage.
+3. Reliable free sources with clear update times.
+4. Admin manual updates as a fallback.
+
+Do not assume that free APIs have unlimited requests.
+
+If a source has limits, document them.
+
+Never invent live prices.
+
+If real-time data is unavailable, clearly display the last verified update and its timestamp.
+
+Do not label delayed data as real-time.
+
+Keep the Gold/Silver section separate from ordinary news articles.
+
+# PART 11 – LIVE CRICKET SCORE AND CRICKET NEWS
+
+The existing Live Cricket section is not showing actual live match scores.
+
+Fix it completely.
+
+Create a dedicated professional Cricket section similar in functionality to established cricket score portals.
+
+Include:
+
+- Live Matches
+- Upcoming Matches
+- Recent Results
+- International Matches
+- India Matches
+- IPL
+- Domestic Cricket
+- Test Matches
+- ODI
+- T20
+- Match Schedule
+- Match Results
+
+Display when available:
+
+- Team Names
+- Team Logos
+- Runs
+- Wickets
+- Overs
+- Current Run Rate
+- Required Run Rate
+- Toss
+- Playing XI
+- Match Venue
+- Match Status
+- Innings
+- Match Result
+- Last Updated Time
+
+## Cricket Data Source Priority
+
+I DO NOT WANT TO PURCHASE A CRICKET API.
+
+Follow this exact priority:
+
+### First Preference: BCCI
+
+Investigate the official BCCI website:
+
+https://www.bcci.tv/
+
+Check whether BCCI provides:
+
+- Official Live Score Embed
+- Official Score Widget
+- Authorized iframe
+- Publicly permitted integration
+- Official Match Centre
+
+If BCCI officially permits an embed or widget, use it.
+
+Do not bypass access restrictions or copyright protections.
+
+### Second Preference: Free Cricket Website Widget
+
+If BCCI does not provide an authorized embed option, find a reliable alternative cricket website that explicitly permits free embedding.
+
+Evaluate:
+
+- Whether the widget is genuinely free.
+- Whether commercial website usage is permitted.
+- Whether registration or an API key is required.
+- Whether scores update automatically.
+- Whether the widget works on mobile and desktop.
+- Whether the source is reliable.
+- Whether branding and attribution are required.
+
+Do not select a paid service.
+
+Do not scrape restricted cricket websites.
+
+Do not copy protected score data without authorization.
+
+### Final Fallback
+
+If neither option is available:
+
+- Display match schedules and results only from permitted sources.
+- Provide an official external match link.
+- Allow authorized Admin manual updates where practical.
+- Clearly show when live score is unavailable.
+
+Never display fake or invented live scores.
+
+## Cricket News
+
+Use BCCI as an important official cricket news source.
+
+Also consider:
+
+- ICC
+- IPL Official Website
+- Other verified cricket boards
+
+Manually collect relevant press releases and prepare original Hindi news stories.
+
+Respect image and content permissions.
+
+# PART 12 – WEATHER UPDATE
+
+Create a dedicated Weather section.
+
+Include:
+
+- Current Weather
+- Temperature
+- Feels Like
+- Humidity
+- Rain Probability
+- Wind Speed
+- Weather Conditions
+- Sunrise and Sunset
+- Daily Forecast
+- Multi-day Forecast
+- District-wise Weather
+
+Prioritize Chhattisgarh and all 33 districts.
+
+Allow users to select their district or city.
+
+## Weather Data Source
+
+First investigate legitimate free weather services and APIs.
+
+Prefer free services that do not require paid subscriptions or mandatory API keys, provided their licensing permits the intended use.
+
+Evaluate:
+
+- Free usage conditions
+- Request limits
+- Attribution requirements
+- Data freshness
+- Geographic coverage
+- Commercial usage permission
+
+Do not promise unlimited free service unless the provider explicitly guarantees it.
+
+Use caching and reasonable refresh intervals.
+
+If a weather source fails, show the last verified update or an unavailable message.
+
+Never invent current weather conditions.
+
+# PART 13 – FACEBOOK PAGE INTEGRATION
+
+I maintain an official MediaMintNews Facebook page.
+
+I want relevant Facebook posts to appear on the website.
+
+I do not want to purchase a Facebook API service.
+
+Investigate these options:
+
+1. Official Facebook Page Plugin.
+2. Official Facebook post embedding.
+3. Authorized public Facebook feed widgets, if available without paid API access.
+4. Admin-assisted manual Facebook post links.
+
+Requirements:
+
+- Create a homepage section named "MediaMintNews on Facebook".
+- Allow Facebook post links to be added through the Admin Panel.
+- Display permitted public Facebook posts.
+- Show original post attribution.
+- Provide a button to open the original Facebook post.
+- Include a Follow Facebook Page link.
+
+Important limitation:
+
+Do not claim that an embedded individual post automatically synchronizes all future posts.
+
+If true automatic Page synchronization requires Facebook Graph API or another restricted integration, explain this limitation.
+
+Do not use unauthorized scraping.
+
+Do not invent a no-API automatic sync solution.
+
+# PART 14 – HOMEPAGE REDESIGN AND CONTENT DENSITY
+
+Improve the existing homepage without unnecessarily changing its visual identity.
+
+The homepage must prioritize news content.
+
+Create sections:
+
+1. Breaking News
+2. Top Headlines
+3. Chhattisgarh News
+4. District-wise News
+5. Political News
+6. Government News
+7. Opposition News
+8. Crime News
+9. National News
+10. Education
+11. Government Jobs
+12. Agriculture
+13. Business
+14. Sports
+15. Live Cricket
+16. Gold and Silver Rates
+17. Weather
+18. Special Reports
+19. Fact Check
+20. Video News
+21. Public Issues
+22. Most Read
+23. MediaMintNews on Facebook
+24. Newsletter
+
+Do not display empty categories or fake trending content.
+
+## Compact UI and Space Optimization
+
+The existing website has excessive empty spaces in some sections.
+
+I want a more compact and professional news layout.
+
+Implement:
+
+- Compact News Cards.
+- Reduced Unnecessary Padding.
+- Reduced Excessive Margins.
+- Balanced Section Spacing.
+- Compact Sidebar.
+- More News per Screen.
+- Better Grid Layout.
+- Efficient Mobile Layout.
+- Responsive Headlines.
+- Balanced Image-to-Text Ratios.
+
+Do not make fonts excessively small.
+
+Do not sacrifice readability.
+
+Avoid excessive rounded cards and oversized empty containers.
+
+Use available screen space efficiently.
+
+The goal is to show more relevant news without making the design cluttered.
+
+# PART 15 – DISTRICT SELECTOR
+
+Create a district selector for all 33 districts.
+
+Allow users to:
+
+- Select a district.
+- View its latest news.
+- View local jobs.
+- View weather.
+- View local government updates.
+- View political news.
+- View local events.
+- View public issues.
+
+Remember the selected district using appropriate local storage or another lightweight client-side approach.
+
+Do not require login for basic district selection.
+
+# PART 16 – ARTICLE PAGE IMPROVEMENT
+
+Improve existing article pages.
+
+Include:
+
+- Headline
+- Subheadline
+- Featured Image
+- Image Caption
+- Image Credit
+- Reporter Name
+- Author Profile
+- Published Date
+- Updated Date
+- Article Content
+- Original Source
+- Source Link
+- References
+- Related Articles
+- Previous / Next Article
+- Reading Progress
+- Font Size Control
+- WhatsApp Share
+- Facebook Share
+- X Share
+- Copy Link
+- Print Article
+- Correction History
+
+Maintain excellent Hindi readability.
+
+Do not add unnecessary widgets that distract from the article.
+
+# PART 17 – NEWSLETTER SYSTEM
+
+Improve the existing Newsletter Manager.
+
+Add:
+
+- Newsletter Subscription Form
+- Email Validation
+- Double Opt-in where practical
+- Secure Unsubscribe
+- Subscriber Management
+- Admin Newsletter Dashboard
+- Subscription Statistics
+- Spam Protection
+- Consent Records
+
+Allow the Admin to create daily, weekly and special newsletters.
+
+Do not send unsolicited bulk emails.
+
+Do not expose subscriber email addresses.
+
+Do not introduce a paid email delivery service without approval.
+
+Clearly explain if automatic email delivery needs a third-party provider.
+
+# PART 18 – ADMIN PANEL IMPROVEMENT
+
+Improve the existing Admin Panel.
+
+Do not create a completely separate or disconnected CMS.
+
+Add the following modules:
+
+1. Overview Dashboard
+2. News Manager
+3. AI News Writer
+4. Editorial Desk
+5. News Source Manager
+6. Political News Manager
+7. Party Manager
+8. Leader Manager
+9. District Manager
+10. Government Job Manager
+11. Education Manager
+12. Agriculture Manager
+13. Gold/Silver Price Manager
+14. Weather Manager
+15. Cricket Manager
+16. Facebook Posts Manager
+17. Media Library
+18. Public Voice Manager
+19. Government Project Tracker
+20. Tourism and Events Manager
+21. Fact Check Manager
+22. Newsletter Manager
+23. SEO Manager
+24. Advertisement Manager
+25. Analytics
+26. Website Settings
+27. Admin Activity Logs
+
+## Admin Permissions
+
+Implement secure role-based access.
+
+Suggested roles:
+
+- Super Admin
+- Admin
+- Editor
+- Reporter
+- Contributor
+
+Only authorized users can approve and publish.
+
+Do not rely solely on frontend authorization.
+
+Use secure Firebase rules and appropriate server-side validation.
+
+Preserve the existing authorized Super Admin account.
+
+# PART 19 – SEO AND GOOGLE NEWS OPTIMIZATION
+
+Improve the existing SEO pre-rendering architecture.
+
+Implement:
+
+- Article-specific SEO Title
+- Meta Description
+- Canonical URLs
+- NewsArticle Schema
+- Breadcrumb Schema
+- Organization Schema
+- Author Schema where appropriate
+- Open Graph
+- Twitter/X Cards
+- Image Alt Text
+- XML Sitemap
+- Google News Sitemap
+- Robots.txt
+- Internal Linking
+- Category Archives
+- District Archives
+- Author Pages
+- Related News
+
+Ensure search engine crawlers can access the complete published article content in pre-rendered HTML.
+
+Never index:
+
+- Admin Pages
+- Draft Articles
+- Private Pages
+- Empty Archives
+- Duplicate Pages
+- Internal Search Results
+
+Do not claim Google News inclusion or AdSense approval is guaranteed.
+
+# PART 20 – GOOGLE ANALYTICS 4
+
+Improve the existing GA4 integration.
+
+Track:
+
+- Users
+- Pageviews
+- Organic Traffic
+- Social Traffic
+- Referral Traffic
+- Article Performance
+- Category Performance
+- District Performance
+- Engagement
+- Returning Visitors
+- Newsletter Subscriptions
+- Share Events
+
+Keep actual verified article views separate from GA4 Pageviews.
+
+Never fabricate traffic data.
+
+Implement consent-aware analytics.
+
+# PART 21 – GOOGLE ADSENSE AND ADVERTISEMENT SYSTEM
+
+Prepare the website for Google AdSense review and future monetization.
+
+Add configurable ad placements:
+
+- Header
+- Homepage
+- Sidebar
+- In-Article
+- Below Article
+- Footer
+
+Keep advertisements clearly separated from editorial content.
+
+Add:
+
+- ads.txt Support
+- Privacy Policy
+- About Us
+- Contact Us
+- Editorial Policy
+- Corrections Policy
+- Terms and Conditions
+- Disclaimer
+
+Do not invent an AdSense Publisher ID.
+
+Do not generate fake clicks or impressions.
+
+Do not place misleading ads.
+
+Keep direct local business advertising separate from Google AdSense.
+
+Do not claim that these changes guarantee approval.
+
+# PART 22 – IMAGE COMPRESSION AND MEDIA OPTIMIZATION
+
+This is a very important requirement.
+
+I want the website to consume as little storage and bandwidth as reasonably possible.
+
+Whenever an Admin uploads an image:
+
+1. Automatically validate the image.
+2. Resize it according to its intended use.
+3. Compress it without excessive visual quality loss.
+4. Generate WebP images.
+5. Generate AVIF when browser and processing support is available.
+6. Generate multiple responsive sizes.
+7. Preserve the original only when necessary for editorial or legal purposes.
+8. Avoid uploading duplicate images.
+9. Generate optimized thumbnails.
+10. Use appropriate image dimensions in every section.
+
+Use responsive image delivery with srcset and sizes where appropriate.
+
+## Media Library Dashboard
+
+Show:
+
+- Original Image Size
+- Compressed Image Size
+- Saved Storage
+- File Format
+- Image Dimensions
+- Upload Date
+- Image Usage
+- Image Credit
+- Copyright Permission
+
+Use proper image alt text and captions.
+
+Do not blindly compress logos or small icons.
+
+Do not destroy image quality.
+
+Do not create multiple unnecessary copies.
+
+# PART 23 – WEBSITE SPEED AND PERFORMANCE OPTIMIZATION
+
+The website must remain lightweight and fast.
+
+Implement:
+
+## A. Lazy Loading
+
+- Load images when they approach the visible screen.
+- Do not load all homepage images immediately.
+- Lazy-load non-critical video embeds.
+
+## B. Responsive Images
+
+- Smaller images for mobile.
+- Larger images for desktop when required.
+- Avoid sending full-resolution photographs to small screens.
+
+## C. Caching
+
+- Proper Firebase Hosting cache headers.
+- Browser caching for static assets.
+- Cache invalidation after new deployments.
+- Avoid stale news data.
+
+## D. Code Optimization
+
+- JavaScript Minification.
+- CSS Minification.
+- Code Splitting.
+- Tree Shaking.
+- Remove Unused Libraries.
+- Optimize React Rendering.
+- Avoid unnecessary third-party scripts.
+
+## E. Firebase Optimization
+
+- Reduce unnecessary Firestore Reads.
+- Use Pagination.
+- Use Efficient Queries.
+- Use Appropriate Indexes.
+- Avoid Repeated Data Fetching.
+- Avoid unnecessary real-time listeners.
+- Optimize Storage Usage.
+
+## F. PWA Optimization
+
+- Proper Service Worker.
+- Correct Cache Versioning.
+- Safe Cache Invalidation.
+- Do not display outdated published articles because of stale cache.
+
+## G. Core Web Vitals
+
+Optimize:
+
+- LCP
+- INP
+- CLS
+
+Test using Lighthouse and actual mobile-device conditions.
+
+Do not sacrifice usability or SEO for speed.
+
+# PART 24 – SECURITY AND PRIVACY
+
+Audit the complete security implementation.
+
+Implement:
+
+- Firestore Security Rules
+- Secure Admin Authorization
+- Role-Based Permissions
+- Input Validation
+- Image Upload Validation
+- Newsletter Spam Protection
+- CAPTCHA where appropriate
+- Rate Limiting where supported
+- Secure Public Submissions
+- Email Verification
+- Secure Unsubscribe
+- Admin Audit Logs
+- Privacy Protection
+- Consent Management
+
+Protect all private user information.
+
+Never expose Firebase Admin credentials or private API keys in frontend code.
+
+If a feature requires server-side secrets, do not place them in public Vite environment variables.
+
+Use only security solutions compatible with the existing approved hosting and billing arrangement.
+
+# PART 25 – FIREBASE SPARK PLAN AND COST CONTROL
+
+I want to keep the website as close to zero-cost operation as possible.
+
+The existing project uses Firebase Spark Plan.
+
+Important instructions:
+
+1. Preserve Firebase Spark compatibility wherever possible.
+2. Do not enable billing automatically.
+3. Do not migrate to paid services without approval.
+4. Do not introduce mandatory Cloud Functions if they require Blaze billing.
+5. Do not add paid APIs.
+6. Prefer manual Admin updates for news and information.
+7. Use legitimate free data sources where appropriate.
+8. Implement efficient caching.
+9. Minimize Firestore reads and writes.
+10. Optimize image storage and bandwidth.
+
+For every proposed feature, report:
+
+- Whether it works on Spark.
+- Whether it needs an API.
+- Whether it requires a paid service.
+- Whether it requires a backend.
+- Whether it has usage limitations.
+- Whether there is a manual alternative.
+
+If a feature cannot work reliably under Spark restrictions, explain the limitation before implementation.
+
+Never silently add a billing requirement.
+
+# PART 26 – FINAL UI/UX DESIGN REQUIREMENTS
+
+Preserve the existing MediaMintNews brand identity.
+
+Improve the design without unnecessary redesign.
+
+The website must be:
+
+- Professional
+- Clean
+- Modern
+- Compact
+- News-Focused
+- Mobile-First
+- Fast
+- Easy to Navigate
+- Hindi-Friendly
+
+Ensure:
+
+- Proper typography.
+- Readable Hindi headlines.
+- Consistent colors.
+- Balanced spacing.
+- Compact cards.
+- Clear section headings.
+- Accessible navigation.
+- Responsive desktop layout.
+- Responsive mobile layout.
+
+The homepage should show more news without excessive blank spaces.
+
+Avoid unnecessary animations and heavy visual effects.
+
+# PART 27 – TESTING AND QUALITY ASSURANCE
+
+Before declaring the project complete, run the following tests.
+
+## Code
+
+1. TypeScript Checks.
+2. Production Build.
+3. Dependency Audit.
+4. Console Error Check.
+5. Broken Link Check.
+
+## Firebase
+
+6. Authentication.
+7. Admin Login.
+8. Role Permissions.
+9. Firestore Rules.
+10. Article Create.
+11. Article Update.
+12. Article Delete.
+13. Image Upload.
+14. Image Compression.
+15. Public Submission Security.
+
+## News CMS
+
+16. Draft Workflow.
+17. Approval Workflow.
+18. Publishing Workflow.
+19. Correction History.
+20. Source Attribution.
+21. Duplicate Detection.
+22. Political News Categories.
+
+## Website
+
+23. Homepage.
+24. Article Pages.
+25. Category Pages.
+26. All District Pages.
+27. Mobile Responsiveness.
+28. Desktop Responsiveness.
+29. Image Loading.
+30. Navigation.
+31. Facebook Embeds.
+32. Newsletter.
+33. Sitemap.
+34. Pre-rendered Article HTML.
+35. SEO Metadata.
+
+## Information Features
+
+36. Gold/Silver Price Display.
+37. Live Cricket Embed.
+38. Weather Display.
+39. Manual Data Update.
+40. Source and Timestamp Display.
+
+Test each external widget independently.
+
+If a third-party service is unavailable, the website must not crash.
+
+## Performance
+
+41. Lighthouse Test.
+42. Core Web Vitals.
+43. Mobile Network Test.
+44. Image Size Comparison.
+45. Firestore Read Analysis.
+46. Storage Usage Review.
+47. Bandwidth Optimization.
+
+Do not claim successful testing without actual test results.
+
+# PART 28 – FINAL DELIVERABLES
+
+After completing the upgrade, provide:
+
+1. Complete list of modified files.
+2. Complete list of new files.
+3. Complete list of removed files, if any, with reasons.
+4. Database migration report.
+5. Firebase Security Rules report.
+6. Added Features Report.
+7. Fixed Bugs Report.
+8. SEO Improvement Report.
+9. Performance Optimization Report.
+10. API and external widget usage report.
+11. Free versus paid dependency report.
+12. Firebase Spark compatibility report.
+13. Remaining Errors and Limitations.
+14. Manual setup instructions.
+15. Deployment Instructions.
+16. Backup and Rollback Instructions.
+
+If any feature cannot be completed, explain why and provide the best safe alternative.
+
+---
+
+# FINAL EXECUTION INSTRUCTIONS
+
+Before starting:
+
+1. Inspect the entire existing project.
+2. Understand the existing website architecture.
+3. Identify all existing working and broken features.
+4. Identify the current Firebase collections and document structures.
+5. Inspect the Admin Panel.
+6. Inspect the existing SEO implementation.
+7. Inspect all existing routes and components.
+8. Identify unnecessary spacing, large assets and performance problems.
+9. Prepare a complete implementation plan.
+
+Then work phase by phase.
+
+Do not rush into editing.
+
+Do not replace working code unnecessarily.
+
+Do not create fake demo functionality.
+
+Do not use fabricated news, prices, cricket scores, weather, analytics or statistics.
+
+Do not automatically publish AI-generated news.
+
+Do not use unauthorized content scraping.
+
+Do not purchase APIs or enable paid services.
+
+Do not expose secrets.
+
+Do not break the existing website.
+
+**MOST IMPORTANT FINAL OBJECTIVE:**
+
+Transform the existing MediaMintNews website into a professional, trustworthy, unbiased, fast, lightweight and comprehensive Hindi digital news portal with a strong focus on Chhattisgarh (60%) and National India News (40%).
+
+The portal should serve as both:
+
+1. A professional digital news platform.
+2. A useful daily information portal for the people of Chhattisgarh.
+
+Preserve the existing brand, Firebase infrastructure and working features.
+
+Prioritize accuracy, credibility, speed, security, mobile experience, SEO, cost efficiency and sustainable long-term operation.
+
+Complete the actual implementation wherever technically possible, test everything, and provide an honest completion report.
+
+**Do not stop after creating a plan or a visual mockup. Work on the actual existing codebase.**

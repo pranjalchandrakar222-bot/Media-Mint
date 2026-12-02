@@ -28,6 +28,7 @@ import type {
   Reporter,
   SiteSettings,
 } from '../types/cms';
+import { detectDistrictFromArticle } from '../data/cgDistrictsMeta';
 import {
   formatArticleDateTime,
   formatRelativeTime,
@@ -57,6 +58,7 @@ interface ArticleDetailPageProps {
   onOpenArticle: (article: Article) => void;
   onOpenAuthor?: (reporterId: string) => void;
   onSelectCategory: (slug: string, sub?: string) => void;
+  onSelectDistrict?: (districtOrSlug: string) => void;
   onToggleBookmark: (articleId: string) => void;
   onPostComment: (articleId: string, body: string) => Promise<void>;
   onOpenCorrection: (article: Article) => void;
@@ -79,6 +81,7 @@ export function ArticleDetailPage({
   onOpenArticle,
   onOpenAuthor,
   onSelectCategory,
+  onSelectDistrict,
   onToggleBookmark,
   onPostComment,
   onOpenCorrection,
@@ -302,7 +305,7 @@ export function ArticleDetailPage({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         {/* Main Article Column (8 cols) */}
         <article className="lg:col-span-8 min-w-0 bg-white dark:bg-[#1E293B] rounded-2xl border border-slate-200 dark:border-slate-700 p-4 sm:p-8 shadow-xs break-words">
-          {/* Category & Fact-Check Badge */}
+          {/* Category, District, Content Type & Fact-Check Badges */}
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`px-2.5 py-0.5 rounded-md text-[12px] font-bold ${getCategoryBadgeColor(
@@ -311,9 +314,43 @@ export function ArticleDetailPage({
             >
               {getCategoryName(article.category, categories, language)}
             </span>
-            {article.subcategory && (
-              <span className="text-[12.5px] font-semibold text-slate-600 dark:text-slate-300">
-                {article.subcategory}
+            {(() => {
+              const matchedDist = detectDistrictFromArticle(article);
+              if (!matchedDist) {
+                return article.subcategory ? (
+                  <span className="text-[12.5px] font-semibold text-slate-600 dark:text-slate-300">
+                    {article.subcategory}
+                  </span>
+                ) : null;
+              }
+              return (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectDistrict
+                      ? onSelectDistrict(matchedDist.slug)
+                      : onSelectCategory('chhattisgarh', matchedDist.nameHi)
+                  }
+                  className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-[#D90429] hover:text-white text-[12px] font-bold text-[#0D1B3E] dark:text-slate-200 transition-colors"
+                >
+                  जिला: {matchedDist.nameHi}
+                </button>
+              );
+            })()}
+            {article.contentType && article.contentType !== 'news' && (
+              <span className="px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 text-[11.5px] font-bold">
+                {article.contentType === 'dpr'
+                  ? 'आधिकारिक DPR अपडेट'
+                  : article.contentType === 'analysis'
+                  ? 'विशेष विश्लेषण'
+                  : article.contentType === 'opinion'
+                  ? 'ओपिनियन / विचार'
+                  : 'फैक्ट चेक'}
+              </span>
+            )}
+            {article.department && (
+              <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 text-[11.5px] font-semibold">
+                विभाग: {article.department}
               </span>
             )}
             {article.factCheckVerdict && (
@@ -361,6 +398,11 @@ export function ArticleDetailPage({
                 <Calendar className="w-3.5 h-3.5" />
                 प्रकाशित: {formatArticleDateTime(article.publishedAt, language)}
               </span>
+              {article.eventDate && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold">
+                  घटना तिथि: {article.eventDate}
+                </span>
+              )}
               {article.updatedAt && (
                 <span>
                   अपडेट: {formatRelativeTime(article.updatedAt, language)}
@@ -588,19 +630,66 @@ export function ArticleDetailPage({
               </div>
             )}
 
-            {article.references && article.references.length > 0 && (
-              <div className="text-[12.5px] text-slate-600 dark:text-slate-400">
+            {(article.sourceUrl ||
+              (article.references && article.references.length > 0)) && (
+              <div className="text-[12.5px] text-slate-600 dark:text-slate-400 space-y-1">
                 <span className="font-bold text-[#0D1B3E] dark:text-slate-200">
-                  स्रोत / संदर्भ:{' '}
+                  सत्यापित स्रोत एवं संदर्भ:{' '}
                 </span>
-                {article.references.join(' · ')}
+                {article.sourceUrl && isSafeHttpUrl(article.sourceUrl) && (
+                  <a
+                    href={article.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#D90429] hover:underline font-semibold break-all mr-2"
+                  >
+                    {article.source || article.sourceUrl} ↗
+                  </a>
+                )}
+                {article.references && article.references.length > 0 && (
+                  <span className="inline-flex flex-wrap gap-x-2 gap-y-1">
+                    {article.references.map((ref, idx) =>
+                      isSafeHttpUrl(ref) ? (
+                        <a
+                          key={`${ref}-${idx}`}
+                          href={ref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#0D1B3E] dark:text-sky-300 hover:underline break-all"
+                        >
+                          [संदर्भ {idx + 1}] ↗
+                        </a>
+                      ) : (
+                        <span key={`${ref}-${idx}`}>{ref}</span>
+                      )
+                    )}
+                  </span>
+                )}
               </div>
             )}
 
-            {article.correctionNote && (
-              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[12.5px] text-amber-900 dark:text-amber-200">
-                <span className="font-bold">संपादकीय सुधार / अपडेट नोट: </span>
-                {article.correctionNote}
+            {(article.correctionNote ||
+              (article.correctionHistory &&
+                article.correctionHistory.length > 0)) && (
+              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[12.5px] text-amber-900 dark:text-amber-200 space-y-1.5">
+                <p className="font-extrabold">
+                  संपादकीय सुधार एवं अपडेट इतिहास (Corrections & Update History):
+                </p>
+                {article.correctionNote && <p>{article.correctionNote}</p>}
+                {article.correctionHistory &&
+                  article.correctionHistory.length > 0 && (
+                    <ul className="list-disc pl-5 space-y-1">
+                      {article.correctionHistory.map((item, idx) => (
+                        <li key={`${item.date}-${idx}`}>
+                          <span className="font-bold">
+                            {formatArticleDateTime(item.date, language)}:
+                          </span>{' '}
+                          {item.note}
+                          {item.correctedBy ? ` (${item.correctedBy})` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
               </div>
             )}
 

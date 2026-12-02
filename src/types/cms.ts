@@ -1,4 +1,29 @@
-export type ArticleStatus = 'published' | 'draft' | 'pending' | 'scheduled';
+export type ArticleStatus =
+  | 'draft'
+  | 'ai_assisted'
+  | 'pending'
+  | 'approved'
+  | 'published'
+  | 'scheduled';
+
+export type ArticleContentType =
+  | 'news'
+  | 'analysis'
+  | 'opinion'
+  | 'fact_check'
+  | 'dpr';
+
+export interface ArticleRevisionEntry {
+  updatedAt: string;
+  editor: string;
+  summary: string;
+}
+
+export interface ArticleCorrectionEntry {
+  date: string;
+  note: string;
+  correctedBy?: string;
+}
 
 export type AdminStaffRole =
   | 'Super Admin'
@@ -30,10 +55,20 @@ export interface Article {
   content: string[];
   category: string;
   subcategory?: string;
+  /** Canonical Chhattisgarh district name (when relevant to any of the 33 CG districts) */
+  district?: string;
+  /** Official government department for DPR / administrative reports */
+  department?: string;
   location: string;
   authorName: string;
   authorId?: string;
   source: string;
+  /** Direct verifiable reference URL for editorial attribution */
+  sourceUrl?: string;
+  /** Editorial classification badge: news, analysis, opinion, fact_check, or dpr */
+  contentType?: ArticleContentType;
+  /** Original real-world event date (YYYY-MM-DD) when published/updated on a later date */
+  eventDate?: string;
   imageUrl?: string;
   thumbnailUrl?: string;
   imageCaption?: string;
@@ -61,6 +96,10 @@ export interface Article {
   seoDescription?: string;
   focusKeyword?: string;
   correctionNote?: string;
+  /** Structured editorial correction history displayed transparently to readers */
+  correctionHistory?: ArticleCorrectionEntry[];
+  /** Editorial revision audit trail (max 20 entries) */
+  revisionHistory?: ArticleRevisionEntry[];
   publishedAt: string;
   scheduledFor?: string;
   createdAt?: string;
