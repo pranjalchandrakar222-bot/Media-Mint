@@ -549,15 +549,14 @@ export default function App() {
           imageCredit: seed?.imageCredit || 'MediaMintNews ब्यूरो',
         };
       }
-      // Upgrade previously-synced Dec 2 batch articles from legacy generic photos to story-matched real photos
+      // Upgrade previously-synced Dec 2–11 seed articles whenever local story-matched photos are refined,
       // while preserving any manual admin image uploads (data: URLs or external/custom paths).
       if (
-        art.id.startsWith('dec02-') &&
+        /^dec(0[2-9]|1[01])-/.test(art.id) &&
         seed &&
         seed.imageUrl &&
         img !== seed.imageUrl &&
-        img.startsWith('/src/assets/images/') &&
-        !img.startsWith('/src/assets/images/dec02/')
+        img.startsWith('/src/assets/images/')
       ) {
         return {
           ...art,
@@ -579,7 +578,7 @@ export default function App() {
           d.id.startsWith('nov30p2-') ||
           d.id.startsWith('dprcg-nov30-') ||
           d.id.startsWith('dec01-') ||
-          d.id.startsWith('dec02-'))
+          /^dec(0[2-9]|1[01])-/.test(d.id))
     );
     if (unsyncedFreshSeed.length > 0) {
       return [...normalizedDb, ...unsyncedFreshSeed].sort(
@@ -641,7 +640,7 @@ export default function App() {
     const freshSeedAlerts = DEFAULT_BREAKING_ALERTS.filter(
       (a) =>
         !existingIds.has(a.id) &&
-        (a.id.startsWith('brk-dec02-') ||
+        (/^brk-dec(0[2-9]|1[01])-/.test(a.id) ||
           a.id.startsWith('brk-dec01-') ||
           a.id.startsWith('brk-dprcg-nov30-') ||
           a.id.startsWith('brk-nov30p2-'))

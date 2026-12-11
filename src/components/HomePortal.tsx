@@ -408,8 +408,35 @@ export function HomePortal({
       .sort((a, b) => getRecencyMs(b) - getRecencyMs(a));
   }, [articles]);
 
-  // Hero Slider (Large Left Featured Card — automatically shows latest 6 published articles from ANY category)
-  const slides = useMemo(() => published.slice(0, 6), [published]);
+  // Helper to prevent near-duplicate headlines inside the same compact box
+  const titleFingerprint = (t: string) =>
+    t
+      .replace(/[^\u0900-\u097Fa-zA-Z0-9\s]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .slice(0, 6)
+      .join(' ')
+      .toLowerCase();
+
+  // Hero Slider (Large Left Featured Card — latest 6 category-diverse published stories)
+  const slides = useMemo(() => {
+    const picked: Article[] = [];
+    const seenCats = new Set<string>();
+    const featuredRecent = published.filter((a) => a.isFeatured || a.isBreaking);
+    const pool = [...featuredRecent, ...published];
+    for (const a of pool) {
+      if (picked.length >= 6) break;
+      if (picked.some((p) => p.id === a.id)) continue;
+      if (picked.length < 5 && seenCats.has(a.category)) continue;
+      picked.push(a);
+      seenCats.add(a.category);
+    }
+    for (const a of published) {
+      if (picked.length >= 6) break;
+      if (!picked.some((p) => p.id === a.id)) picked.push(a);
+    }
+    return picked;
+  }, [published]);
   const leadSlideId = slides[0]?.id;
   const activeSlide = slides[slideIdx % Math.max(1, slides.length)];
 
@@ -425,52 +452,80 @@ export function HomePortal({
     return () => window.clearInterval(id);
   }, [slides.length]);
 
-  // Middle Stack (3 cards: Desh, Khel, Technology or next 3 non-slide stories)
-  const middlePreferredIds = [
-    'desh-parliament-special-session-850-seats',
-    'khel-rohit-sharma-mumbai-indians-captain',
-    'tech-hmd-rise-sarvam-indus-ai-launch',
-  ];
-  const middleCards: Article[] = [];
-  for (const id of middlePreferredIds) {
-    const found = published.find((a) => a.id === id);
-    if (found && found.id !== activeSlide?.id && found.id !== leadSlideId) {
-      middleCards.push(found);
+  // Middle Stack (3 fresh, category-diverse latest cards — never pinned to stale old articles)
+  const middleCards = useMemo(() => {
+    const slideIds = new Set(slides.map((s) => s.id));
+    const preferredCats = ['desh', 'khel', 'business', 'chhattisgarh', 'rajneeti', 'technology'];
+    const picked: Article[] = [];
+    for (const cat of preferredCats) {
+      if (picked.length >= 3) break;
+      const found = published.find(
+        (a) =>
+          a.category === cat &&
+          !slideIds.has(a.id) &&
+          !picked.some((m) => m.id === a.id)
+      );
+      if (found) picked.push(found);
     }
-  }
-  for (const a of published) {
-    if (middleCards.length >= 3) break;
-    if (
-      a.id !== activeSlide?.id &&
-      a.id !== leadSlideId &&
-      !middleCards.some((m) => m.id === a.id)
-    ) {
-      middleCards.push(a);
+    for (const a of published) {
+      if (picked.length >= 3) break;
+      if (!slideIds.has(a.id) && !picked.some((m) => m.id === a.id)) {
+        picked.push(a);
+      }
     }
-  }
+    return picked;
+  }, [published, slides]);
 
-  // Right Red Top News Card (6 items for denser editorial column)
-  const topNewsPreferredIds = [
-    'business-rbi-daily-crr-cut-90-percent',
-    'cg-mahasamund-excise-team-attack',
-    'jobs-cgpsc-sse-2026-notification-delay-update',
-    'khel-ipl-2027-auction-goa-dec-16-1220-players',
-    'lifestyle-winter-flu-viral-doctor-advisory',
-    'duniya-israel-hamas-gaza-ceasefire-talks',
-  ];
-  const topNews: Article[] = [];
-  for (const id of topNewsPreferredIds) {
-    const found = published.find((a) => a.id === id);
-    if (found) topNews.push(found);
-  }
-  for (const a of published.filter((x) => x.isTrending)) {
-    if (topNews.length >= 6) break;
-    if (!topNews.some((t) => t.id === a.id)) topNews.push(a);
-  }
+  // Right Red Top News Card (6 fresh trending/breaking/latest stories — zero overlap with Hero Slider or Middle Stack)
+  const topNews = useMemo(() => {
+    const heroUsedIds = new Set<string>([
+      ...slides.map((s) => s.id),
+      ...middleCards.map((m) => m.id),
+    ]);
+    const picked: Article[] = [];
+    const seenFingerprints = new Set<string>();
+    const seenCats = new Map<string, number>();
+
+    const tryAdd = (a: Article, enforceCatCap: boolean) => {
+      if (picked.length >= 6) return;
+      if (heroUsedIds.has(a.id) || picked.some((t) => t.id === a.id)) return;
+      const fp = titleFingerprint(a.title);
+      if (seenFingerprints.has(fp)) return;
+      const catCount = seenCats.get(a.category) || 0;
+      if (enforceCatCap && catCount >= 2) return;
+      picked.push(a);
+      seenFingerprints.add(fp);
+      seenCats.set(a.category, catCount + 1);
+    };
+
+    // Prioritize latest breaking/trending stories from the newest articles
+    for (const a of published.slice(0, 60)) {
+      if (a.isBreaking || a.isTrending || a.isFeatured) tryAdd(a, true);
+    }
+    for (const a of published) {
+      tryAdd(a, true);
+    }
+    for (const a of published) {
+      tryAdd(a, false);
+    }
+    return picked;
+  }, [published, slides, middleCards]);
 
   // Helper to fetch stories by category slug
-  const getByCategory = (slug: string, limit: number) =>
-    published.filter((a) => a.category === slug).slice(0, limit);
+  const getByCategory = (slug: string, limit: number, excludeIds?: Set<string>) => {
+    const out: Article[] = [];
+    const fps = new Set<string>();
+    for (const a of published) {
+      if (out.length >= limit) break;
+      if (a.category !== slug) continue;
+      if (excludeIds?.has(a.id)) continue;
+      const fp = titleFingerprint(a.title);
+      if (fps.has(fp)) continue;
+      out.push(a);
+      fps.add(fp);
+    }
+    return out;
+  };
 
   // Latest News Feed (filterable + expandable)
   const latestPool = useMemo(() => {
@@ -483,14 +538,28 @@ export function HomePortal({
 
   const latestItems = latestPool.slice(0, latestVisibleCount);
 
-  // Most Read Sidebar (Strictly honest real views — no fake trending numbers)
+  // Most Read Sidebar (Recent 7-day real views; falls back to fresh trending/editorial stories so stale Nov articles never dominate)
   const mostRead = useMemo(() => {
-    const withRealViews = published.filter((a) => (a.views || 0) > 0);
-    if (withRealViews.length >= 4) {
-      return [...withRealViews].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 6);
+    const newestMs = published[0] ? Date.parse(published[0].publishedAt) || Date.now() : Date.now();
+    const sevenDaysMs = 7 * 24 * 3_600_000;
+    const recentWithRealViews = published.filter(
+      (a) =>
+        (a.views || 0) > 0 &&
+        newestMs - (Date.parse(a.publishedAt) || 0) <= sevenDaysMs
+    );
+    if (recentWithRealViews.length >= 4) {
+      return [...recentWithRealViews]
+        .sort((a, b) => (b.views || 0) - (a.views || 0))
+        .slice(0, 6);
     }
-    return published.slice(0, 6);
-  }, [published]);
+    const heroIds = new Set<string>([
+      ...slides.map((s) => s.id),
+      ...middleCards.map((m) => m.id),
+      ...topNews.map((t) => t.id),
+    ]);
+    const freshOther = published.filter((a) => !heroIds.has(a.id));
+    return (freshOther.length >= 6 ? freshOther : published).slice(0, 6);
+  }, [published, slides, middleCards, topNews]);
   const hasRealMostReadViews = mostRead.some((a) => (a.views || 0) > 0);
 
   // Preferred District Meta & Matching Local Stories (Zero fabrication)
@@ -506,12 +575,19 @@ export function HomePortal({
     [published, preferredDistrictMeta]
   );
 
-  // Chhattisgarh News (Latest 6 stories prioritized dynamically by recency)
+  // Chhattisgarh News (Latest 6 distinct stories prioritized dynamically by recency)
   const cgCards = useMemo(() => {
-    const latestCg = published.filter(
-      (x) => x.category === 'chhattisgarh' || x.category === 'dpr-news'
-    );
-    return latestCg.slice(0, 6);
+    const seenFps = new Set<string>();
+    const out: Article[] = [];
+    for (const x of published) {
+      if (out.length >= 6) break;
+      if (x.category !== 'chhattisgarh' && x.category !== 'dpr-news') continue;
+      const fp = titleFingerprint(x.title);
+      if (seenFps.has(fp)) continue;
+      out.push(x);
+      seenFps.add(fp);
+    }
+    return out;
   }, [published]);
 
   // Video & Special Reports Highlight (1 lead video + 3 quick video/special items)
@@ -526,40 +602,80 @@ export function HomePortal({
   const videoHighlight = videoPool[0];
   const extraVideos = videoPool.slice(1, 4);
 
-  // Category Blocks
-  const dprStories = getByCategory('dpr-news', 4);
-  const cgPoliticsStories = useMemo(
-    () =>
-      published
-        .filter(
-          (a) =>
-            (a.category === 'rajneeti' || a.category === 'chhattisgarh') &&
-            (a.location.includes('छत्तीसगढ़') ||
-              a.location.includes('रायपुर') ||
-              Boolean(a.district) ||
-              (a.tags || []).some((t) => t.includes('छत्तीसगढ़') || t.includes('CG')))
-        )
-        .slice(0, 4),
-    [published]
-  );
-  const oppositionStories = useMemo(
-    () =>
-      published
-        .filter((a) => {
-          const hay = `${a.title} ${a.summary} ${(a.tags || []).join(' ')}`.toLowerCase();
-          return (
-            hay.includes('कांग्रेस') ||
-            hay.includes('विपक्ष') ||
-            hay.includes('आदिवासी') ||
-            hay.includes('विरोध') ||
-            hay.includes('rjd') ||
-            hay.includes('dmk') ||
-            hay.includes('opposition')
-          );
-        })
-        .slice(0, 4),
-    [published]
-  );
+  // Category Blocks (Strictly deduplicated across adjacent Governance / CG Politics / Opposition columns)
+  const { dprStories, cgPoliticsStories, oppositionStories } = useMemo(() => {
+    const usedIds = new Set<string>();
+    const pickUnique = (list: Article[], limit: number): Article[] => {
+      const out: Article[] = [];
+      const fps = new Set<string>();
+      for (const a of list) {
+        if (out.length >= limit) break;
+        if (usedIds.has(a.id)) continue;
+        const fp = titleFingerprint(a.title);
+        if (fps.has(fp)) continue;
+        out.push(a);
+        usedIds.add(a.id);
+        fps.add(fp);
+      }
+      return out;
+    };
+
+    const dpr = pickUnique(
+      published.filter((a) => a.category === 'dpr-news'),
+      4
+    );
+
+    const isOppositionFocused = (a: Article) => {
+      const hay = `${a.title} ${a.subcategory || ''} ${(a.tags || []).join(' ')}`.toLowerCase();
+      return (
+        hay.includes('कांग्रेस') ||
+        hay.includes('भूपेश बघेल') ||
+        hay.includes('चरणदास महंत') ||
+        hay.includes('दीपक बैज') ||
+        hay.includes('राहुल गांधी') ||
+        hay.includes('खड़गे') ||
+        hay.includes('विपक्ष का') ||
+        hay.includes('विपक्ष एवं') ||
+        hay.includes('आदिवासी आरक्षण') ||
+        hay.includes('विरोध प्रदर्शन') ||
+        hay.includes('जनमुद्दा')
+      );
+    };
+
+    // 1) Pick Opposition & Public Issues first from genuine Congress / Opposition stories
+    //    so it NEVER shares a CM/ruling-party lead photo with Chhattisgarh Politics
+    const opp = pickUnique(
+      published.filter(
+        (a) =>
+          isOppositionFocused(a) &&
+          !a.title.includes('मुख्यमंत्री साय ने बताया')
+      ),
+      4
+    );
+
+    // 2) Pick Chhattisgarh Politics (strictly excluding DPR and Opposition picks)
+    const cgPol = pickUnique(
+      published.filter(
+        (a) =>
+          (a.category === 'rajneeti' ||
+            a.category === 'special-reports' ||
+            a.category === 'chhattisgarh') &&
+          (a.location.includes('छत्तीसगढ़') ||
+            a.location.includes('रायपुर') ||
+            a.location.includes('महासमुंद') ||
+            Boolean(a.district) ||
+            (a.tags || []).some((t) => t.includes('छत्तीसगढ़') || t.includes('महासमुंद') || t.includes('परिसीमन')))
+      ),
+      4
+    );
+
+    return {
+      dprStories: dpr,
+      cgPoliticsStories: cgPol,
+      oppositionStories: opp,
+    };
+  }, [published]);
+
   const crimeStories = useMemo(
     () =>
       published
@@ -579,7 +695,7 @@ export function HomePortal({
         .filter(
           (a) =>
             a.category === 'krishi' ||
-            /धान|किसान|कृषि|फसल|मंडी|खरीदी|सिंचाई/.test(
+            /धान|किसान|कृषि|फसल|मंडी|खरीदी|सिंचाई|स्ट्रॉबेरी/.test(
               `${a.title} ${(a.tags || []).join(' ')}`
             )
         )
@@ -588,7 +704,14 @@ export function HomePortal({
   );
   const specialReportStories = getByCategory('special-reports', 4);
   const deshStories = getByCategory('desh', 4);
-  const rajneetiStories = getByCategory('rajneeti', 4);
+  const rajneetiExclude = useMemo(
+    () => new Set([...cgPoliticsStories.map((a) => a.id), ...oppositionStories.map((a) => a.id)]),
+    [cgPoliticsStories, oppositionStories]
+  );
+  const rajneetiStories = useMemo(() => {
+    const distinct = getByCategory('rajneeti', 4, rajneetiExclude);
+    return distinct.length >= 4 ? distinct : getByCategory('rajneeti', 4);
+  }, [published, rajneetiExclude]);
   const duniyaStories = getByCategory('duniya', 4);
   const businessStories = getByCategory('business', 4);
   const khelStories = getByCategory('khel', 4);

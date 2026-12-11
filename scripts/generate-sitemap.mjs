@@ -561,7 +561,17 @@ export async function generateSitemap({
 
     if (!Array.isArray(publishedArticles)) {
       if (fsArtRes.ok && fsArtRes.articles.length > 0) {
-        publishedArticles = fsArtRes.articles;
+        const seed = await getSeed();
+        const liveIds = new Set(fsArtRes.articles.map((a) => a.id));
+        const unsyncedSeed = seed.articles.filter(
+          (s) =>
+            s &&
+            s.status === 'published' &&
+            s.deleted !== true &&
+            !liveIds.has(s.id) &&
+            (s.id.startsWith('dec01-') || /^dec(0[2-9]|1[01])-/.test(s.id))
+        );
+        publishedArticles = [...fsArtRes.articles, ...unsyncedSeed];
         sourceLabel = 'firestore-live';
       } else {
         const seed = await getSeed();
