@@ -1,10 +1,10 @@
-import { Bell, Bookmark, Home, PlaySquare, User } from 'lucide-react';
+import { Bell, Bookmark, Home, PlaySquare, Search } from 'lucide-react';
 
 interface MobileBottomNavProps {
-  activeTab: 'home' | 'video' | 'bookmarks' | 'alerts' | 'profile';
+  activeTab: 'home' | 'video' | 'bookmarks' | 'alerts' | 'search';
   unreadAlerts: number;
   bookmarkCount: number;
-  onSelect: (tab: 'home' | 'video' | 'bookmarks' | 'alerts' | 'profile') => void;
+  onSelect: (tab: 'home' | 'video' | 'bookmarks' | 'alerts' | 'search') => void;
 }
 
 export function MobileBottomNav({
@@ -14,7 +14,7 @@ export function MobileBottomNav({
   onSelect,
 }: MobileBottomNavProps) {
   const items: Array<{
-    id: 'home' | 'video' | 'bookmarks' | 'alerts' | 'profile';
+    id: 'home' | 'video' | 'bookmarks' | 'alerts' | 'search';
     label: string;
     icon: typeof Home;
     badge?: number;
@@ -23,7 +23,7 @@ export function MobileBottomNav({
     { id: 'video', label: 'वीडियो', icon: PlaySquare },
     { id: 'bookmarks', label: 'सेव करें', icon: Bookmark, badge: bookmarkCount },
     { id: 'alerts', label: 'अलर्ट', icon: Bell, badge: unreadAlerts },
-    { id: 'profile', label: 'मेरा', icon: User },
+    { id: 'search', label: 'खोजें', icon: Search },
   ];
 
   return (
@@ -40,7 +40,7 @@ export function MobileBottomNav({
               key={item.id}
               type="button"
               onClick={() => onSelect(item.id)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+              className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
                 isActive
                   ? 'text-[#D90429]'
                   : 'text-slate-600 dark:text-slate-400'

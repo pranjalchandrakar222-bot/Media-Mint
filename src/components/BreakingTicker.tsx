@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Zap } from 'lucide-react';
 import type { BreakingAlert, SiteSettings } from '../types/cms';
+import { formatCleanHeadline } from '../utils/formatters';
 
 interface BreakingTickerProps {
   alerts: BreakingAlert[];
@@ -56,7 +57,7 @@ export function BreakingTicker({
             onClick={() => onSelectAlert(current)}
             className="block text-left min-w-0 flex-1 text-[13px] sm:text-[15px] font-bold text-[#0D1B3E] dark:text-slate-100 hover:text-[#D90429] dark:hover:text-[#F87171] transition-colors truncate"
           >
-            {current.headline}
+            {formatCleanHeadline(current.headline)}
           </button>
         </div>
 

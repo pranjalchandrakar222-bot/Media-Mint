@@ -3,7 +3,10 @@ Allow: /
 Disallow: /admin
 Disallow: /admin/
 Disallow: /admin/login
+Disallow: /login
+Disallow: /api/
 Disallow: /search
+Disallow: /search?
 Disallow: /bookmarks
 
 Sitemap: https://mediamintnews.com/sitemap.xml

@@ -1,18 +1,54 @@
 import type { Article, Category, Reporter, SiteSettings } from '../types/cms';
+import { getSameAsUrls, SITE_CONFIG } from '../config/siteConfig';
+import { formatCleanHeadline } from './formatters';
 import { isPublicHttpsImageUrl } from './imageCompression';
 
-export const CANONICAL_ORIGIN = 'https://mediamintnews.com';
+export const CANONICAL_ORIGIN = SITE_CONFIG.domain;
 export const DEFAULT_OG_IMAGE = `${CANONICAL_ORIGIN}/og-default.jpg`;
 
-export function buildCanonicalUrl(path: string): string {
+export function normalizeHindiSpelling(text: string): string {
+  return String(text || '').replace(/ताजा/g, 'ताज़ा');
+}
+
+export function truncateAtWord(text: string, maxLen: number): string {
+  const clean = normalizeHindiSpelling(text).replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, Math.max(1, maxLen - 1));
+  const lastSpace = slice.lastIndexOf(' ');
+  const base = lastSpace > maxLen * 0.55 ? slice.slice(0, lastSpace) : slice;
+  return `${base.replace(/[.,;:|\-—]+$/, '').trim()}…`;
+}
+
+export function formatSeoTitle(rawTitle: string, siteName: string = SITE_CONFIG.siteName): string {
+  const clean = normalizeHindiSpelling(rawTitle).replace(/\s+/g, ' ').trim();
+  if (clean.length <= 60) return clean;
+  const suffix = ` | ${siteName}`;
+  if (clean.endsWith(suffix)) {
+    const core = clean.slice(0, clean.length - suffix.length).trim();
+    const maxCore = 60 - suffix.length;
+    if (maxCore >= 24) {
+      return `${truncateAtWord(core, maxCore)}${suffix}`;
+    }
+  }
+  return truncateAtWord(clean, 60);
+}
+
+export function buildCanonicalUrl(path: string, preservePageQuery = false): string {
   const withoutHash = path.split('#')[0] || '/';
-  const withoutQuery = withoutHash.split('?')[0] || '/';
-  const collapsed = withoutQuery.replace(/\/{2,}/g, '/');
+  const [rawPathname, rawQuery = ''] = withoutHash.split('?');
+  const collapsed = (rawPathname || '/').replace(/\/{2,}/g, '/');
   const withLeadingSlash = collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
   const normalized =
     withLeadingSlash.length > 1
       ? withLeadingSlash.replace(/\/+$/, '')
       : '/';
+  if (preservePageQuery && rawQuery) {
+    const params = new URLSearchParams(rawQuery);
+    const pageNum = Number(params.get('page'));
+    if (Number.isInteger(pageNum) && pageNum > 1) {
+      return `${CANONICAL_ORIGIN}${normalized}?page=${pageNum}`;
+    }
+  }
   return `${CANONICAL_ORIGIN}${normalized}`;
 }
 
@@ -113,13 +149,17 @@ function upsertMeta(attr: 'name' | 'property' | 'itemprop', key: string, content
   el.setAttribute('content', content);
 }
 
-function upsertLink(rel: string, href: string): void {
+function upsertLink(rel: string, href: string | null): void {
   if (typeof document === 'undefined') return;
   const matches = Array.from(
     document.head.querySelectorAll<HTMLLinkElement>(`link[rel="${rel}"]`)
   );
+  if (!href) {
+    matches.forEach((m) => m.remove());
+    return;
+  }
   const el = matches[0] || document.createElement('link');
-  // Enforce strictly ONE canonical / image_src link tag in document.head
+  // Enforce strictly ONE canonical / image_src / prev / next link tag in document.head
   matches.slice(1).forEach((dup) => dup.remove());
   if (!el.parentNode) {
     el.setAttribute('rel', rel);
@@ -157,6 +197,9 @@ export interface RouteSeoPayload {
   title: string;
   description: string;
   canonicalPath: string;
+  preservePageQuery?: boolean;
+  prevPath?: string | null;
+  nextPath?: string | null;
   ogType?: 'website' | 'article';
   noIndex?: boolean;
   article?: Article | null;
@@ -169,6 +212,9 @@ export function applyRouteSeo({
   title,
   description,
   canonicalPath,
+  preservePageQuery = false,
+  prevPath = null,
+  nextPath = null,
   ogType = 'website',
   noIndex = false,
   article,
@@ -178,21 +224,27 @@ export function applyRouteSeo({
 }: RouteSeoPayload): void {
   if (typeof document === 'undefined') return;
 
-  const siteName = settings.siteName?.trim() || 'MediaMintNews';
-  const canonicalUrl = buildCanonicalUrl(canonicalPath);
+  const siteName = settings.siteName?.trim() || SITE_CONFIG.siteName;
+  const canonicalUrl = buildCanonicalUrl(canonicalPath, preservePageQuery);
   const ogImg = resolvePublicOgImageUrl(article, canonicalUrl);
-  const cleanDescription = description.trim().slice(0, 200);
-  const socialTitle = article?.title?.trim() || title;
+  const cleanTitle = formatSeoTitle(title, siteName);
+  const cleanDescription = truncateAtWord(description, 155);
+  const cleanArticleTitle = article
+    ? normalizeHindiSpelling(formatCleanHeadline(article.title))
+    : '';
+  const socialTitle = cleanArticleTitle || cleanTitle;
 
-  document.title = title;
+  document.title = cleanTitle;
   upsertLink('canonical', canonicalUrl);
   upsertLink('image_src', ogImg.url);
+  upsertLink('prev', prevPath ? buildCanonicalUrl(prevPath, true) : null);
+  upsertLink('next', nextPath ? buildCanonicalUrl(nextPath, true) : null);
 
   upsertMeta('name', 'description', cleanDescription);
   upsertMeta(
     'name',
     'robots',
-    noIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'
+    noIndex ? 'noindex, follow' : 'index, follow, max-image-preview:large'
   );
   upsertMeta('itemprop', 'name', socialTitle);
   upsertMeta('itemprop', 'description', cleanDescription);
@@ -245,7 +297,7 @@ export function applyRouteSeo({
         '@type': 'WebPage',
         '@id': canonicalUrl,
       },
-      headline: article.title,
+      headline: cleanArticleTitle || article.title,
       description: cleanDescription,
       articleBody,
       wordCount,
@@ -257,13 +309,13 @@ export function applyRouteSeo({
       articleSection: category?.nameHi || article.category,
       author: {
         '@type': 'Person',
-        name: article.authorName || siteName,
-        ...(article.authorId
-          ? { url: buildCanonicalUrl(`/author/${encodeURIComponent(article.authorId)}`) }
-          : {}),
+        name: article.authorName || 'संपादकीय डेस्क, महासमुंद',
+        url: buildCanonicalUrl(
+          `/author/${encodeURIComponent(article.authorId?.trim() || 'editorial-desk')}`
+        ),
       },
       publisher: {
-        '@type': 'NewsMediaOrganization',
+        '@type': 'Organization',
         name: siteName,
         url: `${CANONICAL_ORIGIN}/`,
         logo: {
@@ -291,7 +343,7 @@ export function applyRouteSeo({
       {
         '@type': 'ListItem',
         position: 3,
-        name: article.title,
+        name: cleanArticleTitle || article.title,
         item: canonicalUrl,
       },
     ];
@@ -370,6 +422,47 @@ export function applyRouteSeo({
           },
         ],
       });
+    } else if (canonicalPath === '/') {
+      const sameAs = getSameAsUrls();
+      upsertJsonLd('route', {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'NewsMediaOrganization',
+            '@id': `${CANONICAL_ORIGIN}/#organization`,
+            name: siteName,
+            url: `${CANONICAL_ORIGIN}/`,
+            logo: {
+              '@type': 'ImageObject',
+              url: `${CANONICAL_ORIGIN}/pwa-512x512.png`,
+              width: 512,
+              height: 512,
+            },
+            ...(sameAs.length > 0 ? { sameAs } : {}),
+            contactPoint: {
+              '@type': 'ContactPoint',
+              contactType: 'editorial',
+              email: settings.contactEmail || SITE_CONFIG.contactEmail,
+              areaServed: 'IN',
+              availableLanguage: ['Hindi', 'English'],
+            },
+          },
+          {
+            '@type': 'WebSite',
+            '@id': `${CANONICAL_ORIGIN}/#website`,
+            url: `${CANONICAL_ORIGIN}/`,
+            name: siteName,
+            inLanguage: 'hi-IN',
+            publisher: { '@id': `${CANONICAL_ORIGIN}/#organization` },
+            potentialAction: {
+              '@type': 'SearchAction',
+              target: `${CANONICAL_ORIGIN}/search?q={search_term_string}`,
+              'query-input': 'required name=search_term_string',
+            },
+          },
+        ],
+      });
+      upsertJsonLd('breadcrumb', null);
     } else {
       upsertJsonLd('route', null);
       upsertJsonLd('breadcrumb', null);

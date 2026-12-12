@@ -2,27 +2,19 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ArrowRight,
-  BarChart3,
-  Building2,
+  BookOpen,
   Calendar,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Clapperboard,
   Clock,
-  Cpu,
-  Eye,
   Flame,
-  Landmark,
   Mail,
   MapPin,
   Megaphone,
   Play,
-  Scale,
   ShieldAlert,
-  Sprout,
   TrendingUp,
-  Trophy,
 } from 'lucide-react';
 import type {
   Advertisement,
@@ -39,15 +31,17 @@ import {
 import {
   formatArticleDateShort,
   formatArticleDateTime,
+  formatCleanHeadline,
+  formatReadingTime,
   formatRelativeTime,
-  formatViews,
   getCategoryBadgeColor,
   getCategoryName,
 } from '../utils/formatters';
+import { handleSpaLinkClick } from '../config/siteConfig';
 import { resolveArticleThumbnail } from '../utils/imageCompression';
+import { getArticlePath } from '../utils/slugUtils';
 import { NewsImage } from './NewsImage';
 import { TestAdSlot } from './TestAdSlot';
-import { DailyUtilityHub } from './DailyUtilityHub';
 
 interface HomePortalProps {
   articles: Article[];
@@ -71,11 +65,9 @@ interface HomePortalProps {
 const DEFAULT_SECTION_ORDER = [
   'top_ad',
   'hero_bento',
-  'category_icons',
   'cg_and_video',
   'dpr_and_politics',
   'latest_feed',
-  'daily_utility',
   'ad_banner',
   'desh_rajneeti',
   'crime_agri_health',
@@ -89,55 +81,19 @@ const DEFAULT_SECTION_ORDER = [
   'citizen_newsletter',
 ] as const;
 
-/** Clean non-map regional landmark badge for Chhattisgarh (no map silhouette) */
-function ChhattisgarhIcon() {
-  return (
-    <svg
-      viewBox="0 0 36 36"
-      className="w-8 h-8 text-[#EA580C]"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle cx="18" cy="18" r="16" className="fill-orange-500/12" />
-      <path
-        d="M18 7.5C13.86 7.5 10.5 10.77 10.5 14.8C10.5 20.1 18 28.5 18 28.5C18 28.5 25.5 20.1 25.5 14.8C25.5 10.77 22.14 7.5 18 7.5Z"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-        fill="currentColor"
-        fillOpacity="0.16"
-      />
-      <circle cx="18" cy="14.6" r="3" fill="currentColor" />
-    </svg>
-  );
-}
-
-/** Clean non-map national flag emblem for Desh / India news (no map silhouette) */
-function IndiaMapIcon() {
-  return (
-    <svg
-      viewBox="0 0 36 36"
-      className="w-8 h-8"
-      fill="none"
-      aria-hidden="true"
-    >
-      <circle cx="18" cy="18" r="16" fill="#FFF7ED" />
-      <rect x="9" y="9" width="2.2" height="19" rx="1.1" fill="#0D1B3E" />
-      <rect x="11.2" y="10" width="16.5" height="4.2" rx="0.8" fill="#FF9933" />
-      <rect x="11.2" y="14.2" width="16.5" height="4.2" fill="#FFFFFF" stroke="#E2E8F0" strokeWidth="0.5" />
-      <rect x="11.2" y="18.4" width="16.5" height="4.2" rx="0.8" fill="#138808" />
-      <circle cx="19.45" cy="16.3" r="1.45" stroke="#000080" strokeWidth="1" />
-    </svg>
-  );
-}
-
 interface SectionHeadingProps {
   title: string;
   actionLabel?: string;
+  actionHref?: string;
   onAction?: () => void;
 }
 
-function SectionHeading({ title, actionLabel, onAction }: SectionHeadingProps) {
+function SectionHeading({
+  title,
+  actionLabel,
+  actionHref,
+  onAction,
+}: SectionHeadingProps) {
   return (
     <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700 mb-3">
       <div className="flex items-center gap-2 min-w-0">
@@ -150,14 +106,25 @@ function SectionHeading({ title, actionLabel, onAction }: SectionHeadingProps) {
         </h2>
       </div>
       {actionLabel && onAction && (
-        <button
-          type="button"
-          onClick={onAction}
-          className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold text-[#D90429] hover:underline whitespace-nowrap shrink-0"
-        >
-          <span>{actionLabel}</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
+        actionHref ? (
+          <a
+            href={actionHref}
+            onClick={(e) => handleSpaLinkClick(e, onAction)}
+            className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold text-[#D90429] hover:underline whitespace-nowrap shrink-0"
+          >
+            <span>{actionLabel}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={onAction}
+            className="inline-flex items-center gap-1 text-[12px] sm:text-[13px] font-bold text-[#D90429] hover:underline whitespace-nowrap shrink-0"
+          >
+            <span>{actionLabel}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        )
       )}
     </div>
   );
@@ -188,19 +155,20 @@ function CategorySpotlightColumn({
       <SectionHeading
         title={title}
         actionLabel={language === 'hi' ? 'और देखें' : 'More'}
+        actionHref={`/category/${encodeURIComponent(slug)}`}
         onAction={() => onSelectCategory(slug)}
       />
 
       {/* Lead Story */}
-      <button
-        type="button"
-        onClick={() => onOpenArticle(lead)}
+      <a
+        href={getArticlePath(lead)}
+        onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(lead))}
         className="group text-left block w-full focus-visible:outline-none"
       >
         <div className="relative rounded-lg overflow-hidden">
           <NewsImage
             src={resolveArticleThumbnail(lead)}
-            alt={lead.title}
+            alt={lead.imageAlt || formatCleanHeadline(lead.title)}
             aspectClass="aspect-[16/9]"
             focalPoint={lead.imageFocalPoint}
           />
@@ -213,7 +181,7 @@ function CategorySpotlightColumn({
           </span>
         </div>
         <h3 className="text-[16px] sm:text-[17px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-2 line-clamp-2 transition-colors">
-          {lead.title}
+          {formatCleanHeadline(lead.title)}
         </h3>
         <p className="text-[12.5px] text-slate-600 dark:text-slate-300 mt-1 line-clamp-2 leading-relaxed">
           {lead.summary}
@@ -221,31 +189,29 @@ function CategorySpotlightColumn({
         <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
           <span className="inline-flex items-center gap-1">
             <Clock className="w-3 h-3" />
-            {formatRelativeTime(lead.publishedAt, language)}
+            {formatArticleDateShort(lead.publishedAt, language)}
           </span>
-          {lead.views > 0 && (
-            <span className="inline-flex items-center gap-1">
-              <Eye className="w-3 h-3" />
-              {formatViews(lead.views, language)}
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1">
+            <BookOpen className="w-3 h-3" />
+            {formatReadingTime(lead.readMinutes, language)}
+          </span>
         </div>
-      </button>
+      </a>
 
       {/* Stacked Sub-Stories */}
       {rest.length > 0 && (
         <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1 flex flex-col justify-between">
           {rest.slice(0, 3).map((story) => (
-            <button
+            <a
               key={story.id}
-              type="button"
-              onClick={() => onOpenArticle(story)}
+              href={getArticlePath(story)}
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(story))}
               className="group w-full text-left py-2 first:pt-0 last:pb-0 flex items-center gap-2.5 focus-visible:outline-none"
             >
               <div className="w-22 h-15 rounded-lg overflow-hidden shrink-0">
                 <NewsImage
                   src={resolveArticleThumbnail(story)}
-                  alt={story.title}
+                  alt={story.imageAlt || formatCleanHeadline(story.title)}
                   aspectClass="w-full h-full"
                   className="w-full h-full"
                   focalPoint={story.imageFocalPoint}
@@ -253,19 +219,15 @@ function CategorySpotlightColumn({
               </div>
               <div className="min-w-0 flex-1">
                 <h4 className="text-[13.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] line-clamp-2 transition-colors">
-                  {story.title}
+                  {formatCleanHeadline(story.title)}
                 </h4>
                 <div className="flex items-center gap-2 text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                   <span>{formatRelativeTime(story.publishedAt, language)}</span>
-                  {story.views > 0 && (
-                    <>
-                      <span>·</span>
-                      <span>{formatViews(story.views, language)}</span>
-                    </>
-                  )}
+                  <span>·</span>
+                  <span>{formatReadingTime(story.readMinutes, language)}</span>
                 </div>
               </div>
-            </button>
+            </a>
           ))}
         </div>
       )}
@@ -302,56 +264,55 @@ function CompactCategoryColumn({
           <span className="w-1.5 h-4 bg-[#D90429] rounded-xs shrink-0" />
           <span className="truncate">{title}</span>
         </h3>
-        <button
-          type="button"
-          onClick={() => onSelectCategory(slug)}
+        <a
+          href={`/category/${encodeURIComponent(slug)}`}
+          onClick={(e) => handleSpaLinkClick(e, () => onSelectCategory(slug))}
           className="text-[12px] font-bold text-[#D90429] hover:underline whitespace-nowrap shrink-0"
         >
           {language === 'hi' ? 'सभी →' : 'All →'}
-        </button>
+        </a>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onOpenArticle(lead)}
+      <a
+        href={getArticlePath(lead)}
+        onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(lead))}
         className="group text-left block w-full focus-visible:outline-none"
       >
         <div className="rounded-lg overflow-hidden">
           <NewsImage
             src={resolveArticleThumbnail(lead)}
-            alt={lead.title}
+            alt={lead.imageAlt || formatCleanHeadline(lead.title)}
             aspectClass="aspect-[16/10]"
             focalPoint={lead.imageFocalPoint}
           />
         </div>
         <h4 className="text-[14px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug mt-2 line-clamp-2 transition-colors">
-          {lead.title}
+          {formatCleanHeadline(lead.title)}
         </h4>
         <span className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-1 block tabular-nums">
-          {formatRelativeTime(lead.publishedAt, language)}
-          {lead.views > 0 ? ` · ${formatViews(lead.views, language)}` : ''}
+          {formatArticleDateShort(lead.publishedAt, language)} · {formatReadingTime(lead.readMinutes, language)}
         </span>
-      </button>
+      </a>
 
       {rest.length > 0 && (
         <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-700/80 divide-y divide-slate-100 dark:divide-slate-700/80 flex-1">
           {rest.slice(0, maxSubItems).map((story) => (
-            <button
+            <a
               key={story.id}
-              type="button"
-              onClick={() => onOpenArticle(story)}
+              href={getArticlePath(story)}
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(story))}
               className="group w-full text-left py-1.5 first:pt-0 last:pb-0 flex items-start gap-2 focus-visible:outline-none"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-[#D90429] shrink-0 mt-1.5" />
               <div className="min-w-0 flex-1">
                 <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block transition-colors">
-                  {story.title}
+                  {formatCleanHeadline(story.title)}
                 </span>
                 <span className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 block tabular-nums">
                   {formatRelativeTime(story.publishedAt, language)}
                 </span>
               </div>
-            </button>
+            </a>
           ))}
         </div>
       )}
@@ -374,7 +335,6 @@ export function HomePortal({
   onPlayVideo,
   onOpenCitizen,
   onOpenAdvertise,
-  onOpenRashifal,
   onSubscribeNewsletter,
 }: HomePortalProps) {
   const [slideIdx, setSlideIdx] = useState(0);
@@ -538,20 +498,8 @@ export function HomePortal({
 
   const latestItems = latestPool.slice(0, latestVisibleCount);
 
-  // Most Read Sidebar (Recent 7-day real views; falls back to fresh trending/editorial stories so stale Nov articles never dominate)
+  // Featured Sidebar Top 6 (Fresh editorial/trending stories distinct from Hero)
   const mostRead = useMemo(() => {
-    const newestMs = published[0] ? Date.parse(published[0].publishedAt) || Date.now() : Date.now();
-    const sevenDaysMs = 7 * 24 * 3_600_000;
-    const recentWithRealViews = published.filter(
-      (a) =>
-        (a.views || 0) > 0 &&
-        newestMs - (Date.parse(a.publishedAt) || 0) <= sevenDaysMs
-    );
-    if (recentWithRealViews.length >= 4) {
-      return [...recentWithRealViews]
-        .sort((a, b) => (b.views || 0) - (a.views || 0))
-        .slice(0, 6);
-    }
     const heroIds = new Set<string>([
       ...slides.map((s) => s.id),
       ...middleCards.map((m) => m.id),
@@ -560,7 +508,6 @@ export function HomePortal({
     const freshOther = published.filter((a) => !heroIds.has(a.id));
     return (freshOther.length >= 6 ? freshOther : published).slice(0, 6);
   }, [published, slides, middleCards, topNews]);
-  const hasRealMostReadViews = mostRead.some((a) => (a.views || 0) > 0);
 
   // Preferred District Meta & Matching Local Stories (Zero fabrication)
   const preferredDistrictMeta = useMemo(
@@ -744,23 +691,10 @@ export function HomePortal({
   const sidebarAd = ads.find((ad) => ad.active && ad.slot === 'sidebar');
   const footerAd = ads.find((ad) => ad.active && ad.slot === 'footer');
 
-  const quickCategoryTiles = [
-    { slug: 'chhattisgarh', labelHi: 'छत्तीसगढ़', labelEn: 'Chhattisgarh', icon: <ChhattisgarhIcon /> },
-    { slug: 'dpr-news', labelHi: 'DPR शासन', labelEn: 'CG DPR', icon: <Building2 className="w-7 h-7 text-[#0D1B3E] dark:text-sky-300" strokeWidth={1.8} /> },
-    { slug: 'desh', labelHi: 'देश', labelEn: 'National', icon: <IndiaMapIcon /> },
-    { slug: 'rajneeti', labelHi: 'राजनीति', labelEn: 'Politics', icon: <Landmark className="w-7 h-7 text-[#DC2626]" strokeWidth={1.8} /> },
-    { slug: 'apradh', labelHi: 'अपराध', labelEn: 'Crime', icon: <Scale className="w-7 h-7 text-[#B91C1C]" strokeWidth={1.8} /> },
-    { slug: 'krishi', labelHi: 'कृषि', labelEn: 'Agri', icon: <Sprout className="w-7 h-7 text-[#15803D]" strokeWidth={1.8} /> },
-    { slug: 'business', labelHi: 'बिजनेस', labelEn: 'Business', icon: <BarChart3 className="w-7 h-7 text-[#EA580C]" strokeWidth={1.8} /> },
-    { slug: 'khel', labelHi: 'खेल', labelEn: 'Sports', icon: <Trophy className="w-7 h-7 text-[#F59E0B]" strokeWidth={1.8} /> },
-    { slug: 'manoranjan', labelHi: 'मनोरंजन', labelEn: 'Entertainment', icon: <Clapperboard className="w-7 h-7 text-[#E11D48]" strokeWidth={1.8} /> },
-    { slug: 'technology', labelHi: 'टेक्नोलॉजी', labelEn: 'Tech', icon: <Cpu className="w-7 h-7 text-[#2563EB]" strokeWidth={1.8} /> },
-  ];
-
   const latestFilterTabs = [
     { slug: 'all', label: language === 'hi' ? 'सभी ताज़ा' : 'All Latest' },
     { slug: 'chhattisgarh', label: language === 'hi' ? 'छत्तीसगढ़' : 'CG' },
-    { slug: 'dpr-news', label: language === 'hi' ? 'DPR शासन' : 'CG DPR' },
+    { slug: 'dpr-news', label: language === 'hi' ? 'शासन व विकास' : 'Governance' },
     { slug: 'desh', label: language === 'hi' ? 'देश' : 'National' },
     { slug: 'rajneeti', label: language === 'hi' ? 'राजनीति' : 'Politics' },
     { slug: 'apradh', label: language === 'hi' ? 'अपराध व कानून' : 'Crime' },
@@ -773,9 +707,11 @@ export function HomePortal({
 
   const hidden = new Set(settings.hiddenSections || []);
 
-  // Ensure legacy Firestore sectionOrder automatically includes newly added Part 1 sections
+  // Exclude legacy duplicate category bar and removed bulky daily_utility widget from homepage
   const effectiveOrder = useMemo(() => {
-    const saved = settings.sectionOrder || [];
+    const saved = (settings.sectionOrder || []).filter(
+      (k) => k !== 'category_icons' && k !== 'daily_utility'
+    );
     if (saved.length >= 10) {
       const result = [...saved];
       const ensureAfter = (key: string, afterKey: string) => {
@@ -787,7 +723,6 @@ export function HomePortal({
       };
       ensureAfter('dpr_and_politics', 'cg_and_video');
       ensureAfter('crime_agri_health', 'desh_rajneeti');
-      ensureAfter('daily_utility', 'category_icons');
       const missing = DEFAULT_SECTION_ORDER.filter((k) => !result.includes(k));
       return [...result, ...missing];
     }
@@ -795,18 +730,6 @@ export function HomePortal({
   }, [settings.sectionOrder]);
 
   const sectionRenderers: Record<string, () => ReactNode> = {
-    daily_utility: () => (
-      <DailyUtilityHub
-        key="daily_utility"
-        articles={articles}
-        settings={settings}
-        language={language}
-        onOpenRashifalPage={onOpenRashifal}
-        onOpenArticle={onOpenArticle}
-        onSelectCategory={onSelectCategory}
-      />
-    ),
-
     top_ad: () => (
       <section key="top_ad" aria-label="टॉप विज्ञापन">
         <TestAdSlot
@@ -829,22 +752,22 @@ export function HomePortal({
         {/* Left Featured Slider Card (5 cols) */}
         {activeSlide && (
           <div className="lg:col-span-5 relative rounded-2xl overflow-hidden shadow-sm bg-[#0D1B3E] min-h-[340px] sm:min-h-[420px] flex flex-col justify-end group">
-            <button
-              type="button"
-              onClick={() => onOpenArticle(activeSlide)}
+            <a
+              href={getArticlePath(activeSlide)}
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(activeSlide))}
               className="absolute inset-0 w-full h-full text-left focus-visible:outline-none"
               aria-label={activeSlide.title}
             >
               <NewsImage
                 src={activeSlide.imageUrl}
-                alt={activeSlide.title}
+                alt={activeSlide.imageAlt || activeSlide.title}
                 aspectClass="w-full h-full"
                 className="w-full h-full"
                 focalPoint={activeSlide.imageFocalPoint}
                 priority
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/10" />
-            </button>
+            </a>
 
             {/* Left / Right Slider Arrows */}
             {slides.length > 1 && (
@@ -877,7 +800,7 @@ export function HomePortal({
               </span>
 
               <h1 className="text-[21px] sm:text-[26px] font-extrabold text-white leading-[1.3] mt-2.5 drop-shadow-xs">
-                {activeSlide.title}
+                {formatCleanHeadline(activeSlide.title)}
               </h1>
 
               <div className="mt-3 flex items-center justify-between gap-2 text-[12px] text-slate-200">
@@ -886,12 +809,10 @@ export function HomePortal({
                     <Calendar className="w-3.5 h-3.5" />
                     {formatArticleDateTime(activeSlide.publishedAt, language)}
                   </span>
-                  {activeSlide.views > 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <Eye className="w-3.5 h-3.5" />
-                      {formatViews(activeSlide.views, language)}
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1">
+                    <BookOpen className="w-3.5 h-3.5" />
+                    {formatReadingTime(activeSlide.readMinutes, language)}
+                  </span>
                 </div>
 
                 {/* Pagination Pills */}
@@ -922,15 +843,15 @@ export function HomePortal({
               key={item.id}
               className="flex-1 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200/90 dark:border-slate-700/80 p-2.5 shadow-xs hover:shadow-md transition-shadow"
             >
-              <button
-                type="button"
-                onClick={() => onOpenArticle(item)}
+              <a
+                href={getArticlePath(item)}
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(item))}
                 className="group w-full h-full text-left flex items-center gap-3 focus-visible:outline-none"
               >
                 <div className="w-[118px] sm:w-[132px] h-[94px] sm:h-[104px] rounded-lg overflow-hidden shrink-0">
                   <NewsImage
                     src={resolveArticleThumbnail(item)}
-                    alt={item.title}
+                    alt={item.imageAlt || formatCleanHeadline(item.title)}
                     aspectClass="w-full h-full"
                     className="w-full h-full"
                     focalPoint={item.imageFocalPoint}
@@ -946,24 +867,22 @@ export function HomePortal({
                       {getCategoryName(item.category, categories, language)}
                     </span>
                     <h2 className="text-[14.5px] sm:text-[15.5px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-1.5 line-clamp-2 transition-colors">
-                      {item.title}
+                      {formatCleanHeadline(item.title)}
                     </h2>
                   </div>
 
                   <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
                     <span className="inline-flex items-center gap-1">
                       <Clock className="w-3 h-3" />
-                      {formatRelativeTime(item.publishedAt, language)}
+                      {formatArticleDateShort(item.publishedAt, language)}
                     </span>
-                    {item.views > 0 && (
-                      <span className="inline-flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
-                        {formatViews(item.views, language)}
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1">
+                      <BookOpen className="w-3 h-3" />
+                      {formatReadingTime(item.readMinutes, language)}
+                    </span>
                   </div>
                 </div>
-              </button>
+              </a>
             </article>
           ))}
         </div>
@@ -979,44 +898,22 @@ export function HomePortal({
 
           <div className="divide-y divide-slate-100 dark:divide-slate-700/80 px-3.5 py-1 flex-1 flex flex-col justify-between">
             {topNews.map((story, idx) => (
-              <button
+              <a
                 key={story.id}
-                type="button"
-                onClick={() => onOpenArticle(story)}
+                href={getArticlePath(story)}
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(story))}
                 className="group w-full text-left py-2 flex items-start gap-2.5 focus-visible:outline-none"
               >
                 <span className="w-6 h-6 rounded-full bg-[#D90429] text-white text-[12px] font-extrabold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                   {idx + 1}
                 </span>
                 <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.38] transition-colors line-clamp-2">
-                  {story.title}
+                  {formatCleanHeadline(story.title)}
                 </span>
-              </button>
+              </a>
             ))}
           </div>
         </aside>
-      </section>
-    ),
-
-    category_icons: () => (
-      <section key="category_icons" aria-label="त्वरित श्रेणी चयन">
-        <div className="grid grid-cols-5 lg:grid-cols-10 gap-1.5 sm:gap-3">
-          {quickCategoryTiles.map((tile) => (
-            <button
-              key={tile.slug}
-              type="button"
-              onClick={() => onSelectCategory(tile.slug)}
-              className="group min-w-0 bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-700/80 rounded-xl py-2.5 sm:py-3 px-1 sm:px-2 flex flex-col items-center justify-center gap-1 sm:gap-1.5 shadow-xs hover:shadow-md hover:border-[#D90429]/50 transition-all"
-            >
-              <div className="transform group-hover:-translate-y-0.5 transition-transform [&>svg]:w-6 [&>svg]:h-6 sm:[&>svg]:w-7 sm:[&>svg]:h-7">
-                {tile.icon}
-              </div>
-              <span className="text-[10.5px] min-[390px]:text-[11.5px] sm:text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] truncate max-w-full">
-                {language === 'hi' ? tile.labelHi : tile.labelEn}
-              </span>
-            </button>
-          ))}
-        </div>
       </section>
     ),
 
@@ -1072,15 +969,15 @@ export function HomePortal({
                 key={item.id}
                 className="min-w-0 rounded-xl border border-slate-100 dark:border-slate-700/80 p-2.5 hover:border-[#D90429]/40 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-all"
               >
-                <button
-                  type="button"
-                  onClick={() => onOpenArticle(item)}
+                <a
+                  href={getArticlePath(item)}
+                  onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(item))}
                   className="group w-full text-left flex items-start gap-3 focus-visible:outline-none"
                 >
                   <div className="w-[106px] sm:w-[116px] h-[84px] rounded-lg overflow-hidden shrink-0">
                     <NewsImage
                       src={resolveArticleThumbnail(item)}
-                      alt={item.title}
+                      alt={item.imageAlt || formatCleanHeadline(item.title)}
                       aspectClass="w-full h-full"
                       className="w-full h-full"
                       focalPoint={item.imageFocalPoint}
@@ -1100,22 +997,20 @@ export function HomePortal({
                       </span>
                     </div>
                     <h3 className="text-[14px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-1 line-clamp-2 transition-colors">
-                      {item.title}
+                      {formatCleanHeadline(item.title)}
                     </h3>
                     <div className="flex items-center gap-2.5 text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <Clock className="w-3 h-3" />
-                        {formatRelativeTime(item.publishedAt, language)}
+                        {formatArticleDateShort(item.publishedAt, language)}
                       </span>
-                      {item.views > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          <Eye className="w-3 h-3" />
-                          {formatViews(item.views, language)}
-                        </span>
-                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <BookOpen className="w-3 h-3" />
+                        {formatReadingTime(item.readMinutes, language)}
+                      </span>
                     </div>
                   </div>
-                </button>
+                </a>
               </article>
             ))}
           </div>
@@ -1159,13 +1054,7 @@ export function HomePortal({
               <div className="flex items-center gap-2">
                 <Flame className="w-4 h-4 text-[#F87171]" />
                 <h3 className="text-[15px] font-extrabold">
-                  {hasRealMostReadViews
-                    ? language === 'hi'
-                      ? 'सबसे ज्यादा पढ़ी गईं'
-                      : 'Most Read'
-                    : language === 'hi'
-                    ? 'प्रमुख चर्चित खबरें'
-                    : 'Featured Stories'}
+                  {language === 'hi' ? 'प्रमुख चर्चित खबरें' : 'Featured Stories'}
                 </h3>
               </div>
               <span className="text-[11px] font-semibold text-slate-300">
@@ -1175,10 +1064,10 @@ export function HomePortal({
 
             <div className="divide-y divide-slate-100 dark:divide-slate-700/80 px-3.5 py-1">
               {mostRead.map((story, idx) => (
-                <button
+                <a
                   key={story.id}
-                  type="button"
-                  onClick={() => onOpenArticle(story)}
+                  href={getArticlePath(story)}
+                  onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(story))}
                   className="group w-full text-left py-2 flex items-start gap-2.5 focus-visible:outline-none"
                 >
                   <span className="text-[16px] font-black text-[#D90429]/80 leading-none mt-0.5 w-5 shrink-0 tabular-nums">
@@ -1186,27 +1075,15 @@ export function HomePortal({
                   </span>
                   <div className="min-w-0 flex-1">
                     <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block transition-colors">
-                      {story.title}
+                      {formatCleanHeadline(story.title)}
                     </span>
                     <span className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 inline-flex items-center gap-1.5 tabular-nums">
                       <span>{getCategoryName(story.category, categories, language)}</span>
-                      {story.views > 0 ? (
-                        <>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1">
-                            <Eye className="w-3 h-3" />
-                            {formatViews(story.views, language)}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span>·</span>
-                          <span>{formatRelativeTime(story.publishedAt, language)}</span>
-                        </>
-                      )}
+                      <span>·</span>
+                      <span>{formatReadingTime(story.readMinutes, language)}</span>
                     </span>
                   </div>
-                </button>
+                </a>
               ))}
             </div>
           </div>
@@ -1225,6 +1102,7 @@ export function HomePortal({
           <SectionHeading
             title={language === 'hi' ? 'छत्तीसगढ़ विशेष (सभी 33 जिले)' : 'Chhattisgarh News (All 33 Districts)'}
             actionLabel={language === 'hi' ? 'सभी छत्तीसगढ़ खबरें' : 'All CG News'}
+            actionHref="/category/chhattisgarh"
             onAction={() => onSelectCategory('chhattisgarh')}
           />
 
@@ -1251,18 +1129,20 @@ export function HomePortal({
                 ))}
               </select>
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                onSelectDistrict
-                  ? onSelectDistrict(preferredDistrictMeta.slug)
-                  : onSelectCategory('chhattisgarh', preferredDistrictMeta.nameHi)
+            <a
+              href={`/district/${preferredDistrictMeta.slug}`}
+              onClick={(e) =>
+                handleSpaLinkClick(e, () =>
+                  onSelectDistrict
+                    ? onSelectDistrict(preferredDistrictMeta.slug)
+                    : onSelectCategory('chhattisgarh', preferredDistrictMeta.nameHi)
+                )
               }
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#D90429] hover:bg-[#B80322] text-white text-[11.5px] font-bold transition-colors whitespace-nowrap"
             >
               <span>{preferredDistrictMeta.nameHi} जिला पेज खोलें</span>
               <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            </a>
           </div>
 
           {/* Preferred District Local Highlights (Only shown if verified published stories exist) */}
@@ -1272,30 +1152,32 @@ export function HomePortal({
                 <span className="text-[11.5px] font-extrabold text-[#D90429] uppercase tracking-wide">
                   आपके जिले ({preferredDistrictMeta.nameHi}) की ताज़ा खबरें
                 </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSelectDistrict
-                      ? onSelectDistrict(preferredDistrictMeta.slug)
-                      : onSelectCategory('chhattisgarh', preferredDistrictMeta.nameHi)
+                <a
+                  href={`/district/${preferredDistrictMeta.slug}`}
+                  onClick={(e) =>
+                    handleSpaLinkClick(e, () =>
+                      onSelectDistrict
+                        ? onSelectDistrict(preferredDistrictMeta.slug)
+                        : onSelectCategory('chhattisgarh', preferredDistrictMeta.nameHi)
+                    )
                   }
                   className="text-[11.5px] font-bold text-[#0D1B3E] dark:text-sky-300 hover:underline"
                 >
                   सभी {preferredDistrictMeta.nameHi} समाचार →
-                </button>
+                </a>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {preferredDistrictStories.slice(0, 2).map((distArt) => (
-                  <button
+                  <a
                     key={distArt.id}
-                    type="button"
-                    onClick={() => onOpenArticle(distArt)}
+                    href={getArticlePath(distArt)}
+                    onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(distArt))}
                     className="group text-left flex items-center gap-2.5 p-2 rounded-lg bg-red-50/50 dark:bg-slate-800/70 border border-red-100 dark:border-slate-700 hover:border-[#D90429]/50 transition-colors"
                   >
                     <div className="w-18 h-13 rounded overflow-hidden shrink-0">
                       <NewsImage
                         src={resolveArticleThumbnail(distArt)}
-                        alt={distArt.title}
+                        alt={distArt.imageAlt || distArt.title}
                         aspectClass="w-full h-full"
                         className="w-full h-full"
                         focalPoint={distArt.imageFocalPoint}
@@ -1303,13 +1185,13 @@ export function HomePortal({
                     </div>
                     <div className="min-w-0 flex-1">
                       <h4 className="text-[12.5px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug line-clamp-2">
-                        {distArt.title}
+                        {formatCleanHeadline(distArt.title)}
                       </h4>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 block">
-                        {formatRelativeTime(distArt.publishedAt, language)}
+                        {formatArticleDateShort(distArt.publishedAt, language)} · {formatReadingTime(distArt.readMinutes, language)}
                       </span>
                     </div>
-                  </button>
+                  </a>
                 ))}
               </div>
             </div>
@@ -1320,13 +1202,15 @@ export function HomePortal({
             {CG_DISTRICTS_META.map((dist) => {
               const isSelected = dist.nameHi === preferredDistrictMeta.nameHi;
               return (
-                <button
+                <a
                   key={dist.slug}
-                  type="button"
-                  onClick={() =>
-                    onSelectDistrict
-                      ? onSelectDistrict(dist.slug)
-                      : onSelectCategory('chhattisgarh', dist.nameHi)
+                  href={`/district/${dist.slug}`}
+                  onClick={(e) =>
+                    handleSpaLinkClick(e, () =>
+                      onSelectDistrict
+                        ? onSelectDistrict(dist.slug)
+                        : onSelectCategory('chhattisgarh', dist.nameHi)
+                    )
                   }
                   className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold whitespace-nowrap transition-colors shrink-0 ${
                     isSelected
@@ -1335,7 +1219,7 @@ export function HomePortal({
                   }`}
                 >
                   {dist.nameHi}
-                </button>
+                </a>
               );
             })}
           </div>
@@ -1344,15 +1228,15 @@ export function HomePortal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             {cgCards.slice(0, 3).map((card) => (
               <article key={card.id} className="flex flex-col min-w-0">
-                <button
-                  type="button"
-                  onClick={() => onOpenArticle(card)}
+                <a
+                  href={getArticlePath(card)}
+                  onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(card))}
                   className="group text-left flex flex-col flex-1 focus-visible:outline-none"
                 >
                   <div className="relative rounded-lg overflow-hidden">
                     <NewsImage
                       src={resolveArticleThumbnail(card)}
-                      alt={card.title}
+                      alt={card.imageAlt || formatCleanHeadline(card.title)}
                       aspectClass="aspect-[16/10]"
                       focalPoint={card.imageFocalPoint}
                     />
@@ -1362,7 +1246,7 @@ export function HomePortal({
                   </div>
 
                   <h3 className="text-[14.5px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] dark:group-hover:text-[#F87171] leading-[1.35] mt-2 line-clamp-2 transition-colors">
-                    {card.title}
+                    {formatCleanHeadline(card.title)}
                   </h3>
 
                   <div className="mt-auto pt-1.5 flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1370,14 +1254,12 @@ export function HomePortal({
                       <Calendar className="w-3 h-3" />
                       {formatArticleDateShort(card.publishedAt, language)}
                     </span>
-                    {card.views > 0 && (
-                      <span className="inline-flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
-                        {formatViews(card.views, language)}
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1">
+                      <BookOpen className="w-3 h-3" />
+                      {formatReadingTime(card.readMinutes, language)}
+                    </span>
                   </div>
-                </button>
+                </a>
               </article>
             ))}
           </div>
@@ -1386,16 +1268,16 @@ export function HomePortal({
           {cgCards.length > 3 && (
             <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-700/80 grid grid-cols-1 sm:grid-cols-3 gap-3">
               {cgCards.slice(3, 6).map((card) => (
-                <button
+                <a
                   key={card.id}
-                  type="button"
-                  onClick={() => onOpenArticle(card)}
+                  href={getArticlePath(card)}
+                  onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(card))}
                   className="group text-left flex items-start gap-2.5 p-2 rounded-lg bg-slate-50/80 dark:bg-slate-800/60 hover:bg-red-50/60 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none"
                 >
                   <div className="w-18 h-14 rounded overflow-hidden shrink-0">
                     <NewsImage
                       src={resolveArticleThumbnail(card)}
-                      alt={card.title}
+                      alt={card.imageAlt || card.title}
                       aspectClass="w-full h-full"
                       className="w-full h-full"
                       focalPoint={card.imageFocalPoint}
@@ -1406,10 +1288,10 @@ export function HomePortal({
                       {card.district || card.subcategory || card.location}
                     </span>
                     <h4 className="text-[12.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 mt-0.5">
-                      {card.title}
+                      {formatCleanHeadline(card.title)}
                     </h4>
                   </div>
-                </button>
+                </a>
               ))}
             </div>
           )}
@@ -1427,13 +1309,13 @@ export function HomePortal({
               </h2>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onSelectCategory('video')}
+            <a
+              href="/category/video"
+              onClick={(e) => handleSpaLinkClick(e, () => onSelectCategory('video'))}
               className="text-[13px] font-bold text-[#D90429] hover:underline"
             >
               {language === 'hi' ? 'सभी' : 'All'}
-            </button>
+            </a>
           </div>
 
           {videoHighlight && (
@@ -1445,7 +1327,7 @@ export function HomePortal({
               <div className="relative rounded-xl overflow-hidden">
                 <NewsImage
                   src={resolveArticleThumbnail(videoHighlight)}
-                  alt={videoHighlight.title}
+                  alt={formatCleanHeadline(videoHighlight.title)}
                   aspectClass="aspect-[16/9]"
                   focalPoint={videoHighlight.imageFocalPoint}
                 />
@@ -1460,7 +1342,7 @@ export function HomePortal({
               </div>
 
               <h3 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-[1.35] mt-2.5 line-clamp-2 transition-colors">
-                {videoHighlight.title}
+                {formatCleanHeadline(videoHighlight.title)}
               </h3>
             </button>
           )}
@@ -1481,7 +1363,7 @@ export function HomePortal({
                   <div className="relative w-20 h-14 rounded-lg overflow-hidden shrink-0">
                     <NewsImage
                       src={resolveArticleThumbnail(vid)}
-                      alt={vid.title}
+                      alt={formatCleanHeadline(vid.title)}
                       aspectClass="w-full h-full"
                       className="w-full h-full"
                       focalPoint={vid.imageFocalPoint}
@@ -1492,11 +1374,11 @@ export function HomePortal({
                   </div>
                   <div className="min-w-0 flex-1">
                     <span className="text-[13px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 block">
-                      {vid.title}
+                      {formatCleanHeadline(vid.title)}
                     </span>
                     <span className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 block tabular-nums">
-                      {vid.videoDuration || `${vid.readMinutes} मिनट`} ·{' '}
-                      {formatRelativeTime(vid.publishedAt, language)}
+                      {vid.videoDuration || formatReadingTime(vid.readMinutes, language)} ·{' '}
+                      {formatArticleDateShort(vid.publishedAt, language)}
                     </span>
                   </div>
                 </button>
@@ -1798,27 +1680,27 @@ export function HomePortal({
                 ? 'संपादक की पसंद, एक्सप्लेनर एवं विशेष रिपोर्ट्स'
                 : "Editor's Picks, Explainers & Special Reports"}
             </h2>
-            <button
-              type="button"
-              onClick={() => onSelectCategory('explainer')}
+            <a
+              href="/category/explainer"
+              onClick={(e) => handleSpaLinkClick(e, () => onSelectCategory('explainer'))}
               className="text-[12.5px] sm:text-[13px] font-bold text-[#D90429] hover:underline"
             >
               सभी एक्सप्लेनर व विश्लेषण →
-            </button>
+            </a>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {editorPicks.map((item) => (
-              <button
+              <a
                 key={item.id}
-                type="button"
-                onClick={() => onOpenArticle(item)}
+                href={getArticlePath(item)}
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(item))}
                 className="group text-left flex items-start gap-3 p-2 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors"
               >
                 <div className="w-24 h-20 rounded-lg overflow-hidden shrink-0">
                   <NewsImage
                     src={resolveArticleThumbnail(item)}
-                    alt={item.title}
+                    alt={item.imageAlt || formatCleanHeadline(item.title)}
                     aspectClass="w-full h-full"
                     className="w-full h-full"
                     focalPoint={item.imageFocalPoint}
@@ -1829,13 +1711,13 @@ export function HomePortal({
                     {getCategoryName(item.category, categories, language)} · {item.location}
                   </span>
                   <h3 className="text-[14px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug mt-0.5 line-clamp-2">
-                    {item.title}
+                    {formatCleanHeadline(item.title)}
                   </h3>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
-                    {formatRelativeTime(item.publishedAt, language)}
+                    {formatArticleDateShort(item.publishedAt, language)} · {formatReadingTime(item.readMinutes, language)}
                   </span>
                 </div>
-              </button>
+              </a>
             ))}
           </div>
         </div>
@@ -1850,22 +1732,22 @@ export function HomePortal({
                   फैक्ट चेक डेस्क
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => onSelectCategory('fact-check')}
+              <a
+                href="/category/fact-check"
+                onClick={(e) => handleSpaLinkClick(e, () => onSelectCategory('fact-check'))}
                 className="text-[12.5px] font-bold text-[#D90429] hover:underline"
               >
                 सभी जांच
-              </button>
+              </a>
             </div>
 
             <div className="space-y-3">
               {factChecks.map((fc) => (
-                <button
+                <a
                   key={fc.id}
-                  type="button"
-                  onClick={() => onOpenArticle(fc)}
-                  className="group w-full text-left p-3 rounded-xl bg-red-50/70 dark:bg-red-950/25 border border-red-200/70 dark:border-red-900/50 hover:border-[#D90429] transition-colors"
+                  href={getArticlePath(fc)}
+                  onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(fc))}
+                  className="group block w-full text-left p-3 rounded-xl bg-red-50/70 dark:bg-red-950/25 border border-red-200/70 dark:border-red-900/50 hover:border-[#D90429] transition-colors"
                 >
                   {fc.factCheckVerdict && (
                     <span className="inline-block px-2 py-0.5 rounded bg-[#D90429] text-white text-[10.5px] font-bold mb-1.5">
@@ -1873,12 +1755,12 @@ export function HomePortal({
                     </span>
                   )}
                   <h3 className="text-[14px] font-bold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug line-clamp-2">
-                    {fc.title}
+                    {formatCleanHeadline(fc.title)}
                   </h3>
                   <p className="text-[12px] text-slate-600 dark:text-slate-300 mt-1 line-clamp-2">
                     {fc.summary}
                   </p>
-                </button>
+                </a>
               ))}
             </div>
           </div>
@@ -2052,16 +1934,16 @@ export function HomePortal({
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {recentArticles.slice(0, 4).map((recent) => (
-              <button
+              <a
                 key={recent.id}
-                type="button"
-                onClick={() => onOpenArticle(recent)}
+                href={getArticlePath(recent)}
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(recent))}
                 className="group text-left flex items-start gap-2.5 p-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 hover:bg-red-50/60 dark:hover:bg-slate-800 transition-colors"
               >
                 <div className="w-18 h-14 rounded-lg overflow-hidden shrink-0">
                   <NewsImage
                     src={resolveArticleThumbnail(recent)}
-                    alt={recent.title}
+                    alt={recent.imageAlt || formatCleanHeadline(recent.title)}
                     aspectClass="w-full h-full"
                     className="w-full h-full"
                     focalPoint={recent.imageFocalPoint}
@@ -2072,10 +1954,10 @@ export function HomePortal({
                     {getCategoryName(recent.category, categories, language)}
                   </span>
                   <h4 className="text-[12.5px] font-bold text-[#0D1B3E] dark:text-slate-100 group-hover:text-[#D90429] leading-snug line-clamp-2 mt-0.5">
-                    {recent.title}
+                    {formatCleanHeadline(recent.title)}
                   </h4>
                 </div>
-              </button>
+              </a>
             ))}
           </div>
         </section>

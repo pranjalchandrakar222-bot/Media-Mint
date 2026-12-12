@@ -9,6 +9,7 @@ export const PUBLIC_TRUST_SLUGS = [
   'about',
   'contact',
   'privacy-policy',
+  'terms-and-conditions',
   'terms',
   'disclaimer',
   'editorial-policy',
@@ -18,6 +19,26 @@ export const PUBLIC_TRUST_SLUGS = [
   'grievance',
   'advertise',
 ];
+
+const CORE_LEGAL_PRIORITY_SLUGS = new Set([
+  'about',
+  'contact',
+  'privacy-policy',
+  'terms-and-conditions',
+  'terms',
+  'disclaimer',
+  'editorial-policy',
+]);
+
+export function cleanSeoHeadline(title) {
+  return String(title || '')
+    .replace(
+      /^(?:\s*(?:DPR\s*(?:छत्तीसगढ़|छत्तीसगढ़|CG|Chhattisgarh)|PIB\s*(?:दिल्ली|इंडिया|India|रायपुर)?|प्रेस\s*विज्ञप्ति)\s*[:：\-–—|]+\s*)+/i,
+      ''
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export function normalizeUrlSlug(raw) {
   return String(raw || '')
@@ -51,14 +72,21 @@ function escapeXml(str) {
     .replace(/'/g, '&apos;');
 }
 
-function toValidIsoDate(value, fallbackIso) {
+export function toIstIsoDate(value, fallbackMs = Date.now()) {
+  let ms = typeof value === 'number' ? value : NaN;
   if (typeof value === 'string' && value.trim()) {
-    const ms = Date.parse(value);
-    if (!Number.isNaN(ms)) {
-      return new Date(ms).toISOString();
-    }
+    ms = Date.parse(value);
   }
-  return fallbackIso;
+  if (Number.isNaN(ms)) {
+    ms = fallbackMs;
+  }
+  // Format as strict ISO 8601 in Asia/Kolkata (+05:30): YYYY-MM-DDTHH:mm:ss+05:30
+  const istMs = ms + 330 * 60 * 1000;
+  const d = new Date(istMs);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(
+    d.getUTCHours()
+  )}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}+05:30`;
 }
 
 function fromFirestoreValue(val) {
@@ -435,8 +463,8 @@ export function buildSitemapXml(entries) {
     const loc = entry.loc.trim();
     if (!loc.startsWith(`${CANONICAL_ORIGIN}/`)) continue;
     if (seen.has(loc)) continue;
-    // Hard safety guard: never emit /admin, /search, /bookmarks, or draft/private URLs
-    if (/\/(admin|search|bookmarks)(\/|$)/i.test(loc)) continue;
+    // Hard safety guard: never emit /admin, /login, /api, /search, /bookmarks, or draft/private URLs
+    if (/\/(admin|login|api|search|bookmarks)(\/|$)/i.test(loc)) continue;
     seen.add(loc);
 
     lines.push('  <url>');
@@ -455,6 +483,91 @@ export function buildSitemapXml(entries) {
 
   lines.push('</urlset>');
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Builds a W3C Sitemap Index XML when total canonical URLs exceed 1,000.
+ */
+export function buildSitemapIndexXml(sitemapLocs, lastmod) {
+  const lines = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  ];
+  for (const loc of sitemapLocs) {
+    lines.push('  <sitemap>');
+    lines.push(`    <loc>${escapeXml(loc)}</loc>`);
+    if (lastmod) {
+      lines.push(`    <lastmod>${escapeXml(lastmod)}</lastmod>`);
+    }
+    lines.push('  </sitemap>');
+  }
+  lines.push('</sitemapindex>');
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Builds valid RSS 2.0 XML feed (`/feed.xml`) of the latest 50 published non-demo articles.
+ */
+export function buildRssFeedXml(articles, nowMs = Date.now()) {
+  const seen = new Set();
+  const lastBuildDate = new Date(nowMs).toUTCString();
+  const lines = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    '  <channel>',
+    '    <title>MediaMintNews — छत्तीसगढ़, देश और दुनिया की ताज़ा हिंदी खबरें</title>',
+    `    <link>${CANONICAL_ORIGIN}/</link>`,
+    '    <description>छत्तीसगढ़ के सभी 33 जिलों, देश और दुनिया की ताज़ा, विश्वसनीय और तथ्य-आधारित हिंदी खबरें — MediaMintNews।</description>',
+    '    <language>hi</language>',
+    `    <lastBuildDate>${escapeXml(lastBuildDate)}</lastBuildDate>`,
+    `    <atom:link href="${CANONICAL_ORIGIN}/feed.xml" rel="self" type="application/rss+xml" />`,
+  ];
+
+  let count = 0;
+  for (const article of articles) {
+    if (
+      !article ||
+      typeof article.id !== 'string' ||
+      !article.id.trim() ||
+      article.status !== 'published' ||
+      article.deleted === true ||
+      article.isDemo === true
+    ) {
+      continue;
+    }
+    const canonicalSlug = getCanonicalArticleSlug(article);
+    if (!canonicalSlug) continue;
+    const link = `${CANONICAL_ORIGIN}/news/${encodeURIComponent(canonicalSlug)}`;
+    if (seen.has(link)) continue;
+    seen.add(link);
+
+    const title = cleanSeoHeadline(article.title);
+    if (!title) continue;
+    const desc = String(article.seoDescription || article.summary || article.subheadline || title)
+      .replace(/ताजा/g, 'ताज़ा')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 300);
+    const pubMs = Date.parse(article.publishedAt || article.createdAt || '');
+    const pubDate = Number.isNaN(pubMs) ? lastBuildDate : new Date(pubMs).toUTCString();
+
+    lines.push('    <item>');
+    lines.push(`      <title>${escapeXml(title)}</title>`);
+    lines.push(`      <link>${escapeXml(link)}</link>`);
+    lines.push(`      <guid isPermaLink="true">${escapeXml(link)}</guid>`);
+    lines.push(`      <pubDate>${escapeXml(pubDate)}</pubDate>`);
+    if (article.category) {
+      lines.push(`      <category>${escapeXml(article.category)}</category>`);
+    }
+    lines.push(`      <description>${escapeXml(desc)}</description>`);
+    lines.push('    </item>');
+    count += 1;
+    if (count >= 50) break;
+  }
+
+  lines.push('  </channel>');
+  lines.push('</rss>');
+  return { xml: `${lines.join('\n')}\n`, count };
 }
 
 /**
@@ -477,7 +590,8 @@ export function buildNewsSitemapXml(articles, nowMs = Date.now()) {
       article.id.includes('/') ||
       article.id.includes('..') ||
       article.status !== 'published' ||
-      article.deleted === true
+      article.deleted === true ||
+      article.isDemo === true
     ) {
       continue;
     }
@@ -495,8 +609,8 @@ export function buildNewsSitemapXml(articles, nowMs = Date.now()) {
     if (seen.has(loc)) continue;
     seen.add(loc);
 
-    const pubIso = new Date(pubMs).toISOString();
-    const cleanTitle = String(article.title || '').replace(/\s+/g, ' ').trim();
+    const pubIso = toIstIsoDate(pubMs, nowMs);
+    const cleanTitle = cleanSeoHeadline(article.title);
     if (!cleanTitle) continue;
 
     lines.push('  <url>');
@@ -531,7 +645,7 @@ export async function generateSitemap({
   firestoreReachable,
 } = {}) {
   const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
+  const nowIso = toIstIsoDate(nowMs, nowMs);
   let publishedArticles = preloadedArticles;
   let enabledCategories = preloadedCategories;
   let activeReporters = preloadedReporters;
@@ -569,7 +683,7 @@ export async function generateSitemap({
             s.status === 'published' &&
             s.deleted !== true &&
             !liveIds.has(s.id) &&
-            (s.id.startsWith('dec01-') || /^dec(0[2-9]|1[01])-/.test(s.id))
+            (s.id.startsWith('dec01-') || /^dec(0[2-9]|1[0-2])-/.test(s.id))
         );
         publishedArticles = [...fsArtRes.articles, ...unsyncedSeed];
         sourceLabel = 'firestore-live';
@@ -618,7 +732,8 @@ export async function generateSitemap({
         !a.id.includes('/') &&
         !a.id.includes('..') &&
         a.status === 'published' &&
-        a.deleted !== true
+        a.deleted !== true &&
+        a.isDemo !== true
     )
     .sort((a, b) => {
       const bMs = Date.parse(b.publishedAt || b.createdAt || '') || 0;
@@ -686,11 +801,21 @@ export async function generateSitemap({
     districtUrlCount += 1;
   }
 
+  const emittedAuthorIds = new Set();
   for (const rep of activeReporters) {
     const repId = String(rep?.id || '').trim();
     if (!repId || repId.includes('/') || repId.includes('..')) continue;
+    emittedAuthorIds.add(repId);
     entries.push({
       loc: `${CANONICAL_ORIGIN}/author/${encodeURIComponent(repId)}`,
+      lastmod: nowIso,
+      changefreq: 'weekly',
+      priority: '0.6',
+    });
+  }
+  if (!emittedAuthorIds.has('editorial-desk')) {
+    entries.push({
+      loc: `${CANONICAL_ORIGIN}/author/editorial-desk`,
       lastmod: nowIso,
       changefreq: 'weekly',
       priority: '0.6',
@@ -702,9 +827,9 @@ export async function generateSitemap({
     if (!canonicalSlug) continue;
     entries.push({
       loc: `${CANONICAL_ORIGIN}/news/${encodeURIComponent(canonicalSlug)}`,
-      lastmod: toValidIsoDate(article.updatedAt || article.publishedAt || article.createdAt, nowIso),
+      lastmod: toIstIsoDate(article.updatedAt || article.publishedAt || article.createdAt, nowMs),
       changefreq: 'daily',
-      priority: article.isFeatured ? '0.9' : '0.8',
+      priority: '0.9',
     });
   }
 
@@ -713,32 +838,55 @@ export async function generateSitemap({
       loc: `${CANONICAL_ORIGIN}/${slug}`,
       lastmod: nowIso,
       changefreq: 'monthly',
-      priority: '0.5',
+      priority: CORE_LEGAL_PRIORITY_SLUGS.has(slug) ? '0.8' : '0.6',
     });
   }
 
-  const xml = buildSitemapXml(entries);
-  const newsSitemap = buildNewsSitemapXml(sortedArticles, nowMs);
-
-  const publicDir = path.join(rootDir, 'public');
-  if (fs.existsSync(publicDir)) {
-    fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), xml, 'utf8');
-    fs.writeFileSync(path.join(publicDir, 'news-sitemap.xml'), newsSitemap.xml, 'utf8');
+  // Auto-split into a W3C Sitemap Index + child sitemaps if URL count exceeds 1,000
+  const SITEMAP_CHUNK_LIMIT = 1000;
+  let xml = '';
+  const childSitemaps = [];
+  if (entries.length > SITEMAP_CHUNK_LIMIT) {
+    const childLocs = [];
+    for (let i = 0; i < entries.length; i += SITEMAP_CHUNK_LIMIT) {
+      const idx = Math.floor(i / SITEMAP_CHUNK_LIMIT) + 1;
+      const fileName = `sitemap-${idx}.xml`;
+      const chunkXml = buildSitemapXml(entries.slice(i, i + SITEMAP_CHUNK_LIMIT));
+      childSitemaps.push({ fileName, xml: chunkXml });
+      childLocs.push(`${CANONICAL_ORIGIN}/${fileName}`);
+    }
+    xml = buildSitemapIndexXml(childLocs, nowIso);
+  } else {
+    xml = buildSitemapXml(entries);
   }
-  if (distDir && fs.existsSync(distDir)) {
-    fs.writeFileSync(path.join(distDir, 'sitemap.xml'), xml, 'utf8');
-    fs.writeFileSync(path.join(distDir, 'news-sitemap.xml'), newsSitemap.xml, 'utf8');
+
+  const newsSitemap = buildNewsSitemapXml(sortedArticles, nowMs);
+  const rssFeed = buildRssFeedXml(sortedArticles, nowMs);
+
+  const writeTargets = [path.join(rootDir, 'public'), distDir].filter(
+    (dir) => dir && fs.existsSync(dir)
+  );
+  for (const targetDir of writeTargets) {
+    fs.writeFileSync(path.join(targetDir, 'sitemap.xml'), xml, 'utf8');
+    fs.writeFileSync(path.join(targetDir, 'news-sitemap.xml'), newsSitemap.xml, 'utf8');
+    fs.writeFileSync(path.join(targetDir, 'feed.xml'), rssFeed.xml, 'utf8');
+    for (const child of childSitemaps) {
+      fs.writeFileSync(path.join(targetDir, child.fileName), child.xml, 'utf8');
+    }
   }
 
   return {
     xml,
     newsXml: newsSitemap.xml,
+    rssXml: rssFeed.xml,
+    rssItemCount: rssFeed.count,
     urlCount: entries.length,
     newsUrlCount: newsSitemap.count,
     articleCount: sortedArticles.length,
     categoryCount: enabledCategories.length,
     districtUrlCount,
     authorCount: activeReporters.length,
+    splitSitemaps: childSitemaps.length,
     source: sourceLabel,
   };
 }
@@ -750,7 +898,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   generateSitemap({ rootDir, distDir })
     .then((res) => {
       console.log(
-        `[generate-sitemap] Generated sitemap.xml (${res.urlCount} URLs: ${res.articleCount} published articles, ${res.categoryCount} categories, ${res.authorCount} authors) & news-sitemap.xml (${res.newsUrlCount} URLs within 48h, source=${res.source}).`
+        `[generate-sitemap] Generated sitemap.xml (${res.urlCount} URLs: ${res.articleCount} published articles, ${res.categoryCount} categories, ${res.authorCount} authors), news-sitemap.xml (${res.newsUrlCount} URLs within 48h), and feed.xml (${res.rssItemCount} RSS items, source=${res.source}).`
       );
     })
     .catch((err) => {

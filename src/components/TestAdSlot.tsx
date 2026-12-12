@@ -2,7 +2,11 @@ import { useEffect, useRef } from 'react';
 import { ExternalLink, Megaphone } from 'lucide-react';
 import type { Advertisement, SiteSettings } from '../types/cms';
 import { isSafeHttpUrl } from '../utils/formatters';
-import { getConfiguredAdSensePublisherId } from '../services/analyticsService';
+import {
+  getConfiguredAdSensePublisherId,
+  isAdRestrictedRoute,
+} from '../services/analyticsService';
+import { getEnvAdSenseClient } from '../config/siteConfig';
 import { hasAdvertisingConsent } from '../services/consentService';
 
 export type TestAdVariant =
@@ -11,7 +15,9 @@ export type TestAdVariant =
   | 'billboard'
   | 'in-article';
 
-interface TestAdSlotProps {
+export type AdSlotVariant = TestAdVariant;
+
+export interface TestAdSlotProps {
   variant: TestAdVariant;
   ad?: Advertisement;
   settings?: SiteSettings;
@@ -19,6 +25,10 @@ interface TestAdSlotProps {
   sizeLabel?: string;
   onAction?: () => void;
   className?: string;
+  /** Reserve CLS-safe ad container space on article pages without rendering fake creatives */
+  reserveSpace?: boolean;
+  /** Optional Google AdSense data-ad-slot ID once assigned in AdSense dashboard */
+  adSlotId?: string;
 }
 
 declare global {
@@ -56,12 +66,13 @@ export function isLiveDirectAd(ad?: Advertisement): ad is Advertisement {
 }
 
 /**
- * Production-safe Ad Slot Container for MediaMintNews.
- * - NEVER renders fake advertisements, placeholder "TEST AD" cards, or simulated impressions/clicks.
- * - Renders a real direct sponsor creative ONLY when an authentic active campaign exists in Firestore.
- * - Renders a real Google AdSense unit ONLY when a valid `ca-pub-XXXXXXXXXXXXXXXX` Publisher ID
- *   is configured, `adsenseEnabled` is true, and the visitor granted advertising consent.
- * - Otherwise renders nothing (`null`) so public pages remain clean and AdSense-policy compliant.
+ * Production-safe Reusable Ad Slot (`AdSlot` / `TestAdSlot`) for MediaMintNews.
+ * - Never renders on restricted/utility pages (/admin, /login, /search, /bookmarks, /404).
+ * - Never renders fake advertisements, demo creatives, or simulated impressions/clicks.
+ * - Fixed CLS-safe min-height (`min-h-[90px]` or `min-h-[250px]`) and clear `"विज्ञापन"` label.
+ * - Renders real Google AdSense ONLY when a valid `ca-pub-XXXXXXXXXXXXXXXX` ID is configured
+ *   via environment variable (`NEXT_PUBLIC_ADSENSE_CLIENT` / `VITE_ADSENSE_CLIENT`) or CMS settings
+ *   AND the visitor granted advertising consent.
  */
 export function TestAdSlot({
   variant,
@@ -69,14 +80,19 @@ export function TestAdSlot({
   settings,
   onAction,
   className = '',
+  reserveSpace = false,
+  adSlotId,
 }: TestAdSlotProps) {
   const pushedRef = useRef(false);
-  const liveAd = isLiveDirectAd(ad) ? ad : undefined;
+  const restrictedRoute = isAdRestrictedRoute();
+  const liveAd = !restrictedRoute && isLiveDirectAd(ad) ? ad : undefined;
   const pubId = getConfiguredAdSensePublisherId(settings?.adsensePublisherId);
+  const adSenseActive = Boolean(settings?.adsenseEnabled || getEnvAdSenseClient());
   const showRealAdSense =
+    !restrictedRoute &&
     !liveAd &&
     Boolean(pubId) &&
-    Boolean(settings?.adsenseEnabled) &&
+    adSenseActive &&
     hasAdvertisingConsent();
 
   useEffect(() => {
@@ -91,9 +107,38 @@ export function TestAdSlot({
     }
   }, [showRealAdSense]);
 
-  // Zero fake/test ads on public pages until real AdSense or verified sponsor ad is active
-  if (!liveAd && !showRealAdSense) {
+  if (restrictedRoute) {
     return null;
+  }
+
+  const minHeightClass =
+    variant === 'rectangle' || variant === 'in-article'
+      ? 'min-h-[250px]'
+      : 'min-h-[90px]';
+
+  // CLS-safe reserved AdSense container (zero fake creatives, zero layout shift)
+  if (!liveAd && !showRealAdSense) {
+    if (!reserveSpace) {
+      return null;
+    }
+    return (
+      <aside
+        aria-label="विज्ञापन"
+        data-ad-slot={variant}
+        className={`w-full ${
+          variant === 'leaderboard' || variant === 'billboard'
+            ? 'max-w-[970px] mx-auto'
+            : ''
+        } my-4 rounded-xl border border-dashed border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40 overflow-hidden no-print ${className}`}
+      >
+        <div className="px-3 py-1 border-b border-slate-200/70 dark:border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 text-center">
+          विज्ञापन · Advertisement
+        </div>
+        <div
+          className={`${minHeightClass} w-full flex items-center justify-center p-2`}
+        />
+      </aside>
+    );
   }
 
   if (showRealAdSense) {
@@ -103,14 +148,15 @@ export function TestAdSlot({
         aria-label="विज्ञापन"
         className={`w-full my-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1E293B] overflow-hidden no-print ${className}`}
       >
-        <div className="px-3 py-1 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="px-3 py-1 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-center">
           विज्ञापन · Advertisement
         </div>
-        <div className="p-2 flex justify-center">
+        <div className={`${minHeightClass} p-2 flex items-center justify-center`}>
           <ins
             className="adsbygoogle"
             style={{ display: 'block', width: '100%' }}
             data-ad-client={pubId}
+            data-ad-slot={adSlotId || undefined}
             data-ad-format={format}
             data-full-width-responsive="true"
           />
@@ -152,6 +198,8 @@ export function TestAdSlot({
             <img
               src={liveAd!.imageUrl}
               alt={liveAd!.headline}
+              width={600}
+              height={375}
               loading="lazy"
               className="w-full aspect-[16/10] object-cover rounded-lg"
             />

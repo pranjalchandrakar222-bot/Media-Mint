@@ -4,6 +4,7 @@ import path from 'path';
 import { pathToFileURL } from 'url';
 import {
   CANONICAL_ORIGIN,
+  cleanSeoHeadline,
   fetchActiveFirestoreReporters,
   fetchEnabledFirestoreCategories,
   fetchPublishedFirestoreArticles,
@@ -12,6 +13,7 @@ import {
   loadDistrictsMeta,
   loadSeedCatalog,
   readFirestorePublishedSnapshot,
+  toIstIsoDate,
   writeFirestorePublishedSnapshot,
 } from './generate-sitemap.mjs';
 
@@ -20,12 +22,13 @@ const SITE_NAME = 'MediaMintNews';
 const TARGET_MAX_OG_BYTES = 195_000; // Strict <= 195 KB ceiling for fast WhatsApp Web / Desktop Chrome preview loading
 
 const TRUST_PAGES = [
-  { slug: 'about', title: 'हमारे बारे में (About Us)', desc: 'MediaMintNews हिंदी डिजिटल न्यूज़ पोर्टल, संपादकीय टीम और मिशन के बारे में जानकारी।' },
-  { slug: 'contact', title: 'संपर्क करें (Contact Us)', desc: 'MediaMintNews संपादकीय डेस्क से समाचार सुझाव, प्रेस विज्ञप्ति और विज्ञापन के लिए संपर्क करें।' },
-  { slug: 'privacy-policy', title: 'गोपनीयता नीति (Privacy Policy)', desc: 'MediaMintNews की गोपनीयता नीति, कुकीज़, सहमति प्रबंधन और पाठक डेटा सुरक्षा विवरण।' },
+  { slug: 'about', title: 'हमारे बारे में (About Us)', desc: 'MediaMintNews महासमुंद, छत्तीसगढ़ से संचालित स्वतंत्र हिंदी डिजिटल न्यूज़ पोर्टल, संपादकीय टीम और मिशन की जानकारी।' },
+  { slug: 'contact', title: 'संपर्क करें (Contact Us)', desc: 'MediaMintNews संपादकीय डेस्क, शिकायत अधिकारी (IT Rules 2021) और समाचार सुझाव के लिए आधिकारिक संपर्क विवरण।' },
+  { slug: 'privacy-policy', title: 'गोपनीयता नीति (Privacy Policy)', desc: 'MediaMintNews की गोपनीयता नीति, Google AdSense, DoubleClick DART कुकीज़ और पाठक डेटा सुरक्षा विवरण।' },
+  { slug: 'terms-and-conditions', title: 'नियम एवं शर्तें (Terms & Conditions)', desc: 'MediaMintNews वेबसाइट के उपयोग की शर्तें, पाठक आचार संहिता और कॉपीराइट नीति।' },
   { slug: 'terms', title: 'नियम एवं शर्तें (Terms & Conditions)', desc: 'MediaMintNews वेबसाइट के उपयोग की शर्तें और कॉपीराइट नीति।' },
-  { slug: 'disclaimer', title: 'अस्वीकरण (Disclaimer)', desc: 'MediaMintNews पर प्रकाशित समाचार, विश्लेषण और सूचनाओं के लिए अस्वीकरण।' },
-  { slug: 'editorial-policy', title: 'संपादकीय नीति (Editorial Policy)', desc: 'MediaMintNews के स्वतंत्र, निष्पक्ष और तथ्य-आधारित पत्रकारिता सिद्धांत।' },
+  { slug: 'disclaimer', title: 'अस्वीकरण (Disclaimer)', desc: 'MediaMintNews पर प्रकाशित समाचार, राशिफल, बाहरी लिंक और कॉपीराइट फेयर-यूज़ हेतु अस्वीकरण।' },
+  { slug: 'editorial-policy', title: 'संपादकीय एवं तथ्य-जांच नीति (Editorial & Fact-Check Policy)', desc: 'MediaMintNews के स्वतंत्र, निष्पक्ष और बहु-स्तरीय तथ्य-आधारित पत्रकारिता सिद्धांत।' },
   { slug: 'fact-check-policy', title: 'फैक्ट-चेक नीति (Fact-Checking Policy)', desc: 'MediaMintNews की बहु-स्तरीय तथ्य-जांच प्रक्रिया, प्राथमिक स्रोत सत्यापन और रेटिंग मानक।' },
   { slug: 'corrections-policy', title: 'सुधार नीति (Corrections Policy)', desc: 'MediaMintNews पर प्रकाशित समाचारों में तथ्यात्मक त्रुटियों के त्वरित सुधार की प्रक्रिया।' },
   { slug: 'ownership-publisher', title: 'स्वामित्व एवं प्रकाशक जानकारी (Ownership & Publisher Information)', desc: 'MediaMintNews के प्रकाशक, संपादकीय नेतृत्व, राजस्व पारदर्शिता और संपर्क विवरण।' },
@@ -39,6 +42,33 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function normalizeHindiSpelling(str) {
+  return String(str || '').replace(/ताजा/g, 'ताज़ा');
+}
+
+function truncateAtWord(str, maxLen) {
+  const clean = normalizeHindiSpelling(str).replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, Math.max(1, maxLen - 1));
+  const lastSpace = slice.lastIndexOf(' ');
+  const base = lastSpace > maxLen * 0.55 ? slice.slice(0, lastSpace) : slice;
+  return `${base.replace(/[.,;:|\-—]+$/, '').trim()}…`;
+}
+
+function formatPrerenderTitle(rawTitle) {
+  const clean = normalizeHindiSpelling(rawTitle).replace(/\s+/g, ' ').trim();
+  if (clean.length <= 60) return clean;
+  const suffix = ` | ${SITE_NAME}`;
+  if (clean.endsWith(suffix)) {
+    const core = clean.slice(0, clean.length - suffix.length).trim();
+    const maxCore = 60 - suffix.length;
+    if (maxCore >= 24) {
+      return `${truncateAtWord(core, maxCore)}${suffix}`;
+    }
+  }
+  return truncateAtWord(clean, 60);
 }
 
 /**
@@ -320,13 +350,13 @@ function buildRouteHtml(baseHtml, meta) {
     jsonLdObjects = [],
   } = meta;
 
-  const safeTitle = escapeHtml(title);
-  const safeOgTitle = escapeHtml(ogTitle || title);
-  const safeDesc = escapeHtml(String(description || '').replace(/\s+/g, ' ').trim().slice(0, 200));
+  const safeTitle = escapeHtml(formatPrerenderTitle(title));
+  const safeOgTitle = escapeHtml(normalizeHindiSpelling(ogTitle || title));
+  const safeDesc = escapeHtml(truncateAtWord(description, 155));
   const safeCanonical = escapeHtml(canonicalUrl);
   const safeImgUrl = escapeHtml(ogImage.url);
   const safeImgType = escapeHtml(ogImage.mimeType);
-  const safeImgAlt = escapeHtml(ogImageAlt || ogTitle || title);
+  const safeImgAlt = escapeHtml(normalizeHindiSpelling(ogImageAlt || ogTitle || title));
   const robotsValue =
     robotsOverride ||
     (noIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large');
@@ -473,7 +503,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
             s.id.startsWith('nov30p2-') ||
             s.id.startsWith('dprcg-nov30-') ||
             s.id.startsWith('dec01-') ||
-            /^dec(0[2-9]|1[01])-/.test(s.id))
+            /^dec(0[2-9]|1[0-2])-/.test(s.id))
       ),
     ];
   } else {
@@ -509,7 +539,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       : (await getSeed()).reporters.filter((r) => r && r.active !== false);
 
   const publishedArticles = [...rawArticles]
-    .filter((a) => a && a.id && a.status === 'published' && a.deleted !== true)
+    .filter((a) => a && a.id && a.status === 'published' && a.deleted !== true && a.isDemo !== true)
     .sort(
       (a, b) =>
         new Date(b.publishedAt || b.createdAt || 0).getTime() -
@@ -538,7 +568,8 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     if (!canonicalSlug || canonicalSlug.includes('/') || canonicalSlug.includes('..')) continue;
 
     const canonicalUrl = `${CANONICAL_ORIGIN}/news/${encodeURIComponent(canonicalSlug)}`;
-    const rawTitle = (article.seoTitle || article.title || '').trim();
+    const cleanHeadline = cleanSeoHeadline(article.title) || String(article.title || '').trim();
+    const rawTitle = cleanSeoHeadline(article.seoTitle || article.title) || cleanHeadline;
     const title = rawTitle.toLowerCase().includes(SITE_NAME.toLowerCase())
       ? rawTitle
       : `${rawTitle} | ${SITE_NAME}`;
@@ -546,7 +577,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       article.seoDescription ||
       article.subheadline ||
       article.summary ||
-      `${article.title} — ${SITE_NAME} पर पूरी खबर पढ़ें।`;
+      `${cleanHeadline} — ${SITE_NAME} पर पूरी खबर पढ़ें।`;
     const categorySlug = article.category || 'chhattisgarh';
     const categoryUrl = `${CANONICAL_ORIGIN}/category/${encodeURIComponent(categorySlug)}`;
     const section = catNameBySlug.get(categorySlug) || categorySlug || 'समाचार';
@@ -567,9 +598,12 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       : [description];
     const articleBody = paragraphs.join('\n\n');
     const wordCount = articleBody.split(/\s+/).filter(Boolean).length;
-    const authorName = article.authorName || `${SITE_NAME} ब्यूरो`;
-    const datePublished = article.publishedAt || article.createdAt || new Date().toISOString();
-    const dateModified = article.updatedAt || datePublished;
+    const authorName = article.authorName || 'संपादकीय डेस्क, महासमुंद';
+    const datePublished = toIstIsoDate(article.publishedAt || article.createdAt);
+    const dateModified = toIstIsoDate(article.updatedAt || article.publishedAt || article.createdAt);
+
+    const authorIdSlug = String(article.authorId || '').trim() || 'editorial-desk';
+    const authorUrl = `${CANONICAL_ORIGIN}/author/${encodeURIComponent(authorIdSlug)}`;
 
     const newsArticleLd = {
       '@context': 'https://schema.org',
@@ -578,8 +612,8 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
         '@type': 'WebPage',
         '@id': canonicalUrl,
       },
-      headline: article.title,
-      description: description.slice(0, 200),
+      headline: cleanHeadline,
+      description: truncateAtWord(description, 155),
       articleBody,
       wordCount,
       keywords:
@@ -594,12 +628,10 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       author: {
         '@type': 'Person',
         name: authorName,
-        ...(article.authorId
-          ? { url: `${CANONICAL_ORIGIN}/author/${encodeURIComponent(article.authorId)}` }
-          : {}),
+        url: authorUrl,
       },
       publisher: {
-        '@type': 'NewsMediaOrganization',
+        '@type': 'Organization',
         name: SITE_NAME,
         url: `${CANONICAL_ORIGIN}/`,
         logo: {
@@ -617,20 +649,33 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'होम', item: `${CANONICAL_ORIGIN}/` },
         { '@type': 'ListItem', position: 2, name: section, item: categoryUrl },
-        { '@type': 'ListItem', position: 3, name: article.title, item: canonicalUrl },
+        { '@type': 'ListItem', position: 3, name: cleanHeadline, item: canonicalUrl },
       ],
     };
 
+    const relatedForArticle = publishedArticles
+      .filter((r) => r.id !== article.id && r.category === categorySlug)
+      .slice(0, 4);
+    const relatedHtml = relatedForArticle.length
+      ? `<section aria-label="संबंधित खबरें"><h2>यह भी पढ़ें — संबंधित खबरें</h2><ul>${relatedForArticle
+          .map((r) => {
+            const rs = getCanonicalArticleSlug(r);
+            return `<li><a href="/news/${escapeHtml(encodeURIComponent(rs))}">${escapeHtml(cleanSeoHeadline(r.title))}</a></li>`;
+          })
+          .join('')}</ul></section>`
+      : '';
+
     const prerenderedBodyHtml = [
       `<main style="max-width:820px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;">`,
-      `<header><a href="/">MediaMintNews</a> · <a href="${escapeHtml(categoryUrl)}">${escapeHtml(section)}</a></header>`,
+      `<nav aria-label="Breadcrumb"><a href="/">होम</a> &rsaquo; <a href="/category/${escapeHtml(encodeURIComponent(categorySlug))}">${escapeHtml(section)}</a></nav>`,
       `<article>`,
-      `<h1>${escapeHtml(article.title)}</h1>`,
+      `<h1>${escapeHtml(cleanHeadline)}</h1>`,
       article.subheadline ? `<p>${escapeHtml(article.subheadline)}</p>` : '',
-      `<p><small>${escapeHtml(authorName)} · ${escapeHtml(article.location || 'छत्तीसगढ़')} · ${escapeHtml(datePublished)}</small></p>`,
+      `<p><small><a href="/author/${escapeHtml(encodeURIComponent(authorIdSlug))}">${escapeHtml(authorName)}</a> · ${escapeHtml(article.location || 'छत्तीसगढ़')} · ${escapeHtml(datePublished)}</small></p>`,
       ...paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`),
       `</article>`,
-      `<footer style="margin-top:32px;font-size:13px;"><a href="/about">About</a> · <a href="/contact">Contact</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/editorial-policy">Editorial Policy</a> · <a href="/fact-check-policy">Fact-Check Policy</a></footer>`,
+      relatedHtml,
+      `<footer style="margin-top:32px;font-size:13px;"><a href="/about">About</a> · <a href="/contact">Contact</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/disclaimer">Disclaimer</a> · <a href="/terms-and-conditions">Terms</a> · <a href="/editorial-policy">Editorial Policy</a></footer>`,
       `</main>`,
     ]
       .filter(Boolean)
@@ -638,12 +683,12 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
 
     const html = buildRouteHtml(baseHtml, {
       title,
-      ogTitle: article.title,
+      ogTitle: cleanHeadline,
       description,
       canonicalUrl,
       ogType: 'article',
       ogImage,
-      ogImageAlt: article.title,
+      ogImageAlt: cleanHeadline,
       publishedTime: datePublished,
       modifiedTime: dateModified,
       section,
@@ -666,7 +711,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
         canonicalSlug,
         canonicalUrl,
         title,
-        articleTitle: article.title,
+        articleTitle: cleanHeadline,
         description,
         ogImage,
       });
@@ -728,6 +773,15 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ],
     };
 
+    const catArticles = publishedArticles.filter((a) => a.category === slug).slice(0, 12);
+    const catLinksHtml = catArticles
+      .map((art) => {
+        const s = getCanonicalArticleSlug(art);
+        return `<li><a href="/news/${escapeHtml(encodeURIComponent(s))}">${escapeHtml(cleanSeoHeadline(art.title))}</a></li>`;
+      })
+      .join('');
+    const catBodyHtml = `<main style="max-width:860px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;"><nav aria-label="Breadcrumb"><a href="/">होम</a> &rsaquo; <span>${escapeHtml(cat.nameHi || slug)}</span></nav><h1>${escapeHtml(cat.nameHi || slug)} समाचार</h1><p>${escapeHtml(description)}</p>${catLinksHtml ? `<ul>${catLinksHtml}</ul>` : ''}<footer style="margin-top:32px;font-size:13px;"><a href="/about">About</a> · <a href="/contact">Contact</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/editorial-policy">Editorial Policy</a></footer></main>`;
+
     const html = buildRouteHtml(baseHtml, {
       title,
       description,
@@ -735,6 +789,7 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ogType: 'website',
       ogImage: defaultOgObj,
       ogImageAlt: title,
+      prerenderedBodyHtml: catBodyHtml,
       jsonLdObjects: [collectionLd, catBreadcrumbLd],
     });
 
@@ -893,13 +948,27 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     fs.writeFileSync(path.join(distDir, `${tp.slug}.html`), html, 'utf8');
   }
 
-  // 4b. Pre-render verified author/reporter profile pages at dist/author/{id}.html
+  // 4b. Pre-render verified author/reporter profile pages at dist/author/{id}.html (including default editorial-desk)
+  const reportersWithFallback = reporters.some((r) => r.id === 'editorial-desk')
+    ? reporters
+    : [
+        ...reporters,
+        {
+          id: 'editorial-desk',
+          name: 'संपादकीय डेस्क, महासमुंद',
+          designation: 'संपादकीय डेस्क, MediaMintNews',
+          location: 'महासमुंद, छत्तीसगढ़',
+          bio: 'MediaMintNews संपादकीय डेस्क छत्तीसगढ़ के सभी 33 जिलों, राष्ट्रीय नीतियों, प्रशासन, शिक्षा, खेल और जनहित से जुड़े समाचारों की तथ्य-आधारित और निष्पक्ष रिपोर्टिंग के लिए समर्पित है।',
+          verified: true,
+          active: true,
+        },
+      ];
   let authorCount = 0;
-  for (const rep of reporters) {
+  for (const rep of reportersWithFallback) {
     const repId = String(rep.id || '').trim();
     if (!repId || repId.includes('/') || repId.includes('..')) continue;
     const canonicalUrl = `${CANONICAL_ORIGIN}/author/${encodeURIComponent(repId)}`;
-    const title = `${rep.name} (${rep.designation || 'पत्रकार'}) | ${SITE_NAME}`;
+    const title = `${rep.name} | ${SITE_NAME}`;
     const description =
       rep.bio ||
       `${SITE_NAME} के सत्यापित पत्रकार ${rep.name} (${rep.location || 'छत्तीसगढ़'}) की नवीनतम समाचार रिपोर्ट्स पढ़ें।`;
@@ -921,6 +990,30 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
         },
       },
     };
+    const authorBreadcrumbLd = {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'होम', item: `${CANONICAL_ORIGIN}/` },
+        { '@type': 'ListItem', position: 2, name: rep.name, item: canonicalUrl },
+      ],
+    };
+    const repArticles = publishedArticles
+      .filter(
+        (a) =>
+          a.authorId === repId ||
+          a.authorName === rep.name ||
+          (repId === 'editorial-desk' && (!a.authorId || a.authorId === 'editorial-desk'))
+      )
+      .slice(0, 12);
+    const repLinksHtml = repArticles
+      .map((art) => {
+        const s = getCanonicalArticleSlug(art);
+        return `<li><a href="/news/${escapeHtml(encodeURIComponent(s))}">${escapeHtml(cleanSeoHeadline(art.title))}</a></li>`;
+      })
+      .join('');
+    const authorBodyHtml = `<main style="max-width:860px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;"><nav aria-label="Breadcrumb"><a href="/">होम</a> &rsaquo; <span>लेखक</span> &rsaquo; <span>${escapeHtml(rep.name)}</span></nav><h1>${escapeHtml(rep.name)}</h1><p>${escapeHtml(rep.designation || 'संवाददाता')} · ${escapeHtml(rep.location || 'छत्तीसगढ़')}</p><p>${escapeHtml(description)}</p>${repLinksHtml ? `<ul>${repLinksHtml}</ul>` : ''}</main>`;
+
     const html = buildRouteHtml(baseHtml, {
       title,
       description,
@@ -928,16 +1021,18 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       ogType: 'website',
       ogImage: defaultOgObj,
       ogImageAlt: title,
-      jsonLdObjects: [personProfileLd],
+      prerenderedBodyHtml: authorBodyHtml,
+      jsonLdObjects: [personProfileLd, authorBreadcrumbLd],
     });
     fs.writeFileSync(path.join(authorDir, `${repId}.html`), html, 'utf8');
     authorCount += 1;
   }
 
-  // 5. Pre-render non-indexable admin & utility shells so crawlers NEVER see homepage canonical or index,follow on /admin, /search, /bookmarks
+  // 5. Pre-render non-indexable admin, utility & custom 404 shells so crawlers NEVER see homepage canonical or index,follow on /admin, /login, /search, /bookmarks, /404
   const nonIndexableRoutes = [
     { file: path.join(distDir, 'admin.html'), path: '/admin', title: `Admin CMS | ${SITE_NAME}`, desc: `${SITE_NAME} Admin Content Management System` },
     { file: path.join(adminDir, 'login.html'), path: '/admin/login', title: `Admin Login | ${SITE_NAME}`, desc: `${SITE_NAME} Admin Login` },
+    { file: path.join(distDir, 'login.html'), path: '/login', title: `Login | ${SITE_NAME}`, desc: `${SITE_NAME} Login` },
     { file: path.join(distDir, 'search.html'), path: '/search', title: `खोजें | ${SITE_NAME}`, desc: `${SITE_NAME} समाचार खोज` },
     { file: path.join(distDir, 'bookmarks.html'), path: '/bookmarks', title: `सेव खबरें | ${SITE_NAME}`, desc: `${SITE_NAME} सेव की गई खबरें` },
   ];
@@ -953,6 +1048,23 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
       jsonLdObjects: [],
     });
     fs.writeFileSync(nr.file, html, 'utf8');
+  }
+
+  // Custom 404 HTML shell linking to home and top categories
+  {
+    const notFoundBody = `<main style="max-width:760px;margin:0 auto;padding:32px;font-family:sans-serif;color:#0D1B3E;"><h1>404 — पृष्ठ नहीं मिला</h1><p>क्षमा करें, आप जिस समाचार या पृष्ठ की तलाश कर रहे हैं वह उपलब्ध नहीं है।</p><nav><a href="/">होमपेज पर जाएँ</a> · <a href="/category/chhattisgarh">छत्तीसगढ़</a> · <a href="/category/desh">देश</a> · <a href="/category/duniya">दुनिया</a> · <a href="/category/rajneeti">राजनीति</a> · <a href="/category/khel">खेल</a> · <a href="/category/business">व्यापार</a></nav></main>`;
+    const notFoundHtml = buildRouteHtml(baseHtml, {
+      title: `पृष्ठ नहीं मिला (404) | ${SITE_NAME}`,
+      description: `${SITE_NAME} पर यह पृष्ठ उपलब्ध नहीं है। होमपेज और प्रमुख श्रेणियों पर जाएँ।`,
+      canonicalUrl: `${CANONICAL_ORIGIN}/404`,
+      ogType: 'website',
+      ogImage: defaultOgObj,
+      ogImageAlt: `404 | ${SITE_NAME}`,
+      robotsOverride: 'noindex, follow',
+      prerenderedBodyHtml: notFoundBody,
+      jsonLdObjects: [],
+    });
+    fs.writeFileSync(path.join(distDir, '404.html'), notFoundHtml, 'utf8');
   }
 
   // Note: dist/index.html is intentionally NEVER modified or overwritten — it remains the pristine Vite React SPA HTML!

@@ -17,11 +17,15 @@ import {
 } from '../data/cgDistrictsMeta';
 import {
   formatArticleDateShort,
+  formatCleanHeadline,
+  formatReadingTime,
   formatRelativeTime,
   getCategoryBadgeColor,
   getCategoryName,
 } from '../utils/formatters';
 import { NewsImage } from './NewsImage';
+import { handleSpaLinkClick } from '../config/siteConfig';
+import { getArticlePath } from '../utils/slugUtils';
 
 interface DistrictPageProps {
   district: CgDistrictMeta;
@@ -154,27 +158,31 @@ export function DistrictPage({
   return (
     <div className="w-full max-w-[1280px] mx-auto px-2.5 sm:px-5 py-3.5 sm:py-5 pb-20 md:pb-10 space-y-4">
       {/* Compact Breadcrumb */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-slate-600 dark:text-slate-400">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1 font-bold text-[#0D1B3E] dark:text-white hover:text-[#D90429]"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{language === 'hi' ? 'होम' : 'Home'}</span>
-          </button>
-          <span>/</span>
-          <button
-            type="button"
-            onClick={() => onSelectCategory('chhattisgarh')}
-            className="font-semibold hover:text-[#D90429]"
-          >
-            {language === 'hi' ? 'छत्तीसगढ़' : 'Chhattisgarh'}
-          </button>
-          <span>/</span>
-          <span className="font-bold text-[#D90429]">{district.nameHi}</span>
-        </div>
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-slate-600 dark:text-slate-400">
+        <ol className="flex items-center gap-1.5 flex-wrap">
+          <li>
+            <a
+              href="/"
+              onClick={(e) => handleSpaLinkClick(e, onBack)}
+              className="inline-flex items-center gap-1 font-bold text-[#0D1B3E] dark:text-white hover:text-[#D90429]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{language === 'hi' ? 'होम' : 'Home'}</span>
+            </a>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li>
+            <a
+              href="/category/chhattisgarh"
+              onClick={(e) => handleSpaLinkClick(e, () => onSelectCategory('chhattisgarh'))}
+              className="font-semibold hover:text-[#D90429]"
+            >
+              {language === 'hi' ? 'छत्तीसगढ़' : 'Chhattisgarh'}
+            </a>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li aria-current="page" className="font-bold text-[#D90429]">{district.nameHi}</li>
+        </ol>
         <button
           type="button"
           onClick={() => setShowAllDistricts((prev) => !prev)}
@@ -182,7 +190,7 @@ export function DistrictPage({
         >
           {showAllDistricts ? 'सभी 33 जिले छिपाएं ▲' : 'सभी 33 जिले बदलें ▼'}
         </button>
-      </div>
+      </nav>
 
       {/* Compact District Header Banner */}
       <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
@@ -240,22 +248,24 @@ export function DistrictPage({
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {CG_DISTRICTS_META.filter((d) => d.divisionHi === div).map((d) => (
-                  <button
+                  <a
                     key={d.slug}
-                    type="button"
-                    onClick={() => {
-                      onSelectDistrict(d.slug);
-                      setTopic('all');
-                      setShowAllDistricts(false);
-                    }}
-                    className={`px-2.5 py-1 rounded-md text-[12px] font-semibold border transition-colors ${
+                    href={`/district/${encodeURIComponent(d.slug)}`}
+                    onClick={(e) =>
+                      handleSpaLinkClick(e, () => {
+                        onSelectDistrict(d.slug);
+                        setTopic('all');
+                        setShowAllDistricts(false);
+                      })
+                    }
+                    className={`px-2.5 py-1.5 rounded-md text-[12px] font-semibold border transition-colors ${
                       d.slug === district.slug
                         ? 'bg-[#D90429] text-white border-[#D90429]'
                         : 'bg-slate-50 dark:bg-[#0F172A] border-slate-200 dark:border-slate-700 text-[#0D1B3E] dark:text-slate-200 hover:border-[#D90429]'
                     }`}
                   >
                     {d.nameHi}
-                  </button>
+                  </a>
                 ))}
               </div>
             </div>
@@ -291,46 +301,52 @@ export function DistrictPage({
       {/* Main District News Grid (Zero Fabrication: Honest Empty State) */}
       {filteredArticles.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {filteredArticles.map((art) => (
+          {filteredArticles.map((art, idx) => (
             <article
               key={art.id}
-              onClick={() => onOpenArticle(art)}
-              className="group cursor-pointer bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden hover:border-[#D90429] transition-colors flex flex-col"
+              className="group bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden hover:border-[#D90429] transition-colors flex flex-col"
             >
-              {art.imageUrl && (
-                <div className="overflow-hidden">
-                  <NewsImage
-                    src={art.thumbnailUrl || art.imageUrl}
-                    alt={art.title}
-                    aspectClass="aspect-[16/9]"
-                  />
+              <a
+                href={getArticlePath(art)}
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(art))}
+                className="flex flex-col flex-1 text-left"
+              >
+                {art.imageUrl && (
+                  <div className="overflow-hidden">
+                    <NewsImage
+                      src={art.thumbnailUrl || art.imageUrl}
+                      alt={art.imageAlt || formatCleanHeadline(art.title)}
+                      aspectClass="aspect-[16/9]"
+                      priority={idx === 0}
+                    />
+                  </div>
+                )}
+                <div className="p-3.5 flex-1 flex flex-col">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span
+                      className={`px-2 py-0.5 rounded font-bold ${getCategoryBadgeColor(
+                        art.category
+                      )}`}
+                    >
+                      {getCategoryName(art.category, categories, language)}
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {formatRelativeTime(art.publishedAt, language)} · {formatReadingTime(art.readMinutes, language)}
+                    </span>
+                  </div>
+                  <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug mt-2 line-clamp-2">
+                    {formatCleanHeadline(art.title)}
+                  </h2>
+                  <p className="text-[12.5px] text-slate-600 dark:text-slate-300 mt-1.5 line-clamp-2 flex-1">
+                    {art.summary}
+                  </p>
+                  <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between text-[11.5px] text-slate-500">
+                    <span className="truncate">{art.authorName}</span>
+                    <span className="shrink-0">{formatArticleDateShort(art.publishedAt, language)}</span>
+                  </div>
                 </div>
-              )}
-              <div className="p-3.5 flex-1 flex flex-col">
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span
-                    className={`px-2 py-0.5 rounded font-bold ${getCategoryBadgeColor(
-                      art.category
-                    )}`}
-                  >
-                    {getCategoryName(art.category, categories, language)}
-                  </span>
-                  <span className="text-slate-500 dark:text-slate-400 inline-flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    {formatRelativeTime(art.publishedAt, language)}
-                  </span>
-                </div>
-                <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white group-hover:text-[#D90429] leading-snug mt-2 line-clamp-2">
-                  {art.title}
-                </h2>
-                <p className="text-[12.5px] text-slate-600 dark:text-slate-300 mt-1.5 line-clamp-2 flex-1">
-                  {art.summary}
-                </p>
-                <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between text-[11.5px] text-slate-500">
-                  <span className="truncate">{art.authorName}</span>
-                  <span className="shrink-0">{formatArticleDateShort(art.publishedAt)}</span>
-                </div>
-              </div>
+              </a>
             </article>
           ))}
         </div>
@@ -362,39 +378,41 @@ export function DistrictPage({
             <h2 className="text-[16px] font-extrabold text-[#0D1B3E] dark:text-white">
               छत्तीसगढ़ प्रदेश की प्रमुख खबरें
             </h2>
-            <button
-              type="button"
-              onClick={() => onSelectCategory('chhattisgarh')}
+            <a
+              href="/category/chhattisgarh"
+              onClick={(e) => handleSpaLinkClick(e, () => onSelectCategory('chhattisgarh'))}
               className="text-[12px] font-bold text-[#D90429] hover:underline"
             >
               सभी छत्तीसगढ़ समाचार →
-            </button>
+            </a>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {stateFallbackArticles.map((art) => (
-              <button
+              <a
                 key={art.id}
-                type="button"
-                onClick={() => onOpenArticle(art)}
+                href={getArticlePath(art)}
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenArticle(art))}
                 className="text-left p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#D90429] transition-colors flex gap-2.5 items-start"
               >
                 {art.imageUrl && (
                   <img
                     src={art.thumbnailUrl || art.imageUrl}
-                    alt={art.title}
+                    alt={art.imageAlt || formatCleanHeadline(art.title)}
+                    width={80}
+                    height={56}
                     loading="lazy"
                     className="w-20 h-14 rounded object-cover shrink-0 bg-slate-100"
                   />
                 )}
                 <div className="min-w-0">
                   <p className="text-[13px] font-bold text-[#0D1B3E] dark:text-white line-clamp-2 leading-snug">
-                    {art.title}
+                    {formatCleanHeadline(art.title)}
                   </p>
                   <span className="text-[11px] text-slate-500 mt-1 block">
                     {art.district || art.location}
                   </span>
                 </div>
-              </button>
+              </a>
             ))}
           </div>
         </section>

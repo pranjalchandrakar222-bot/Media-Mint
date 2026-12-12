@@ -364,9 +364,45 @@ test('firestore.rules validates all 6 Part 1 editorial workflow statuses and edi
   for (const status of ['draft', 'ai_assisted', 'pending', 'approved', 'published', 'scheduled']) {
     assert.match(rules, new RegExp(`'${status}'`), `Expected status '${status}' in firestore.rules`);
   }
-  for (const field of ['district', 'department', 'sourceUrl', 'contentType', 'eventDate', 'correctionHistory', 'revisionHistory']) {
+  for (const field of ['district', 'department', 'sourceUrl', 'contentType', 'eventDate', 'correctionHistory', 'revisionHistory', 'imageAlt', 'isDemo']) {
     assert.match(rules, new RegExp(`'${field}'`), `Expected field '${field}' in firestore.rules`);
   }
 });
+
+test('RSS 2.0 /feed.xml, /ads.txt placeholder, and custom /404.html are generated cleanly in dist', () => {
+  const rss = readDist('feed.xml');
+  assert.ok(rss.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.match(rss, /<rss version="2\.0"/);
+  assert.match(rss, /<language>hi<\/language>/);
+  assert.match(rss, /<item>/);
+  assert.match(rss, /https:\/\/mediamintnews\.com\/news\//);
+
+  const adsTxt = readDist('ads.txt');
+  assert.match(adsTxt, /# google\.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0/);
+
+  const html404 = readDist('404.html');
+  assert.match(html404, /name="robots" content="noindex, follow"/);
+  assert.match(html404, /href="\/category\/chhattisgarh"/);
+});
+
+test('homepage removes bulky DailyUtilityHub widget while keeping standalone /rashifal, Consent Mode v2, RSS autodiscovery, and HSTS headers', () => {
+  const home = readText('src/components/HomePortal.tsx');
+  assert.doesNotMatch(home, /DailyUtilityHub/, 'Bulky DailyUtilityHub must be removed from HomePortal');
+
+  const indexHtml = readDist('index.html');
+  assert.match(indexHtml, /type="application\/rss\+xml"/);
+  assert.match(indexHtml, /gtag\('consent',\s*'default'/);
+
+  const firebaseCfg = JSON.parse(readText('firebase.json'));
+  const allHeaders = firebaseCfg.hosting.headers.flatMap((h) => h.headers || []);
+  assert.ok(
+    allHeaders.some((h) => h.key === 'Strict-Transport-Security'),
+    'firebase.json must include Strict-Transport-Security header'
+  );
+  const headerSources = new Set(firebaseCfg.hosting.headers.map((h) => h.source));
+  assert.ok(headerSources.has('/feed.xml'));
+  assert.ok(headerSources.has('/ads.txt'));
+});
+
 
 

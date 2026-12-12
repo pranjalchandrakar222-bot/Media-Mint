@@ -1,4 +1,6 @@
-import { ExternalLink, ShieldCheck } from 'lucide-react';
+import { Mail, MapPin, Rss } from 'lucide-react';
+import { SITE_CONFIG, handleSpaLinkClick } from '../config/siteConfig';
+import { findDistrictByName } from '../data/cgDistrictsMeta';
 import { CG_DISTRICTS } from '../data/seedCatalog';
 import type { SiteSettings } from '../types/cms';
 import { MediaMintLogo } from './MediaMintLogo';
@@ -22,19 +24,34 @@ interface PortalFooterProps {
   onNavigateHome: () => void;
   onSelectCategory: (slug: string, sub?: string) => void;
   onSelectDistrict?: (districtName: string) => void;
-  onOpenAdmin?: () => void;
   onOpenCitizen: () => void;
   onOpenInfoPage: (page: InfoPageType) => void;
   onOpenRashifal?: () => void;
   onOpenConsentSettings?: () => void;
 }
 
+const POLICY_LINKS: Array<{
+  page: InfoPageType;
+  href: string;
+  label: string;
+}> = [
+  { page: 'about', href: '/about', label: 'हमारे बारे में (About Us)' },
+  { page: 'contact', href: '/contact', label: 'संपर्क करें (Contact Us)' },
+  { page: 'advertise', href: '/advertise', label: 'विज्ञापन दें (Advertise With Us)' },
+  { page: 'privacy', href: '/privacy-policy', label: 'गोपनीयता नीति (Privacy Policy)' },
+  { page: 'disclaimer', href: '/disclaimer', label: 'अस्वीकरण (Disclaimer)' },
+  { page: 'terms', href: '/terms', label: 'नियम एवं शर्तें (Terms & Conditions)' },
+  { page: 'editorial', href: '/editorial-policy', label: 'संपादकीय नीति (Editorial Policy)' },
+  { page: 'fact-check', href: '/fact-check-policy', label: 'फैक्ट-चेक नीति (Fact-Check Policy)' },
+  { page: 'corrections', href: '/corrections-policy', label: 'सुधार नीति (Corrections Policy)' },
+  { page: 'ownership', href: '/ownership', label: 'स्वामित्व एवं प्रकाशक (Ownership)' },
+];
+
 export function PortalFooter({
   settings,
   onNavigateHome,
   onSelectCategory,
   onSelectDistrict,
-  onOpenAdmin,
   onOpenCitizen,
   onOpenInfoPage,
   onOpenRashifal,
@@ -45,9 +62,15 @@ export function PortalFooter({
     else onSelectCategory('chhattisgarh', dist);
   };
 
+  const contactEmail = settings.contactEmail?.trim() || SITE_CONFIG.contactEmail;
+  const officeAddress =
+    settings.officeAddress?.trim() || SITE_CONFIG.officeAddress;
+
   return (
     <footer className="w-full overflow-x-clip bg-[#0D1B3E] text-slate-300 mt-8 pb-16 md:pb-0">
-      <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-5 py-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      {/* 4 Clean Structured Columns */}
+      <div className="w-full max-w-[1280px] mx-auto px-4 sm:px-5 py-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-7">
+        {/* Column 1: Brand Logo, Short Bio & Social Icons */}
         <div className="min-w-0">
           <MediaMintLogo
             compact
@@ -56,25 +79,40 @@ export function PortalFooter({
             onClick={onNavigateHome}
           />
           <p className="text-[13px] text-slate-300/90 leading-relaxed mt-3">
-            MediaMintNews छत्तीसगढ़, देश और दुनिया की निष्पक्ष, तेज़ और प्रमाणिक हिंदी पत्रकारिता के लिए समर्पित डिजिटल न्यूज़ पोर्टल है।
+            MediaMintNews महासमुंद, छत्तीसगढ़ से संचालित स्वतंत्र और निष्पक्ष हिंदी डिजिटल समाचार पोर्टल है, जो राज्य के सभी 33 जिलों, देश और दुनिया की प्रमाणिक खबरें प्रस्तुत करता है।
           </p>
-          <p className="text-[12.5px] text-slate-400 mt-2.5 break-words">
-            संपर्क: {settings.contactEmail}
-            {settings.contactPhone?.trim() ? ` · ${settings.contactPhone.trim()}` : ''}
-          </p>
+          <div className="flex items-center gap-2 mt-3.5">
+            {[
+              { label: 'YT', title: 'YouTube', href: SITE_CONFIG.socialLinks.youtube },
+              { label: 'IG', title: 'Instagram', href: SITE_CONFIG.socialLinks.instagram },
+              { label: 'FB', title: 'Facebook', href: SITE_CONFIG.socialLinks.facebook },
+              { label: '𝕏', title: 'X (Twitter)', href: SITE_CONFIG.socialLinks.x },
+            ].map((soc) => (
+              <a
+                key={soc.title}
+                href={soc.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={soc.title}
+                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-[#D90429] text-white text-[12px] font-bold flex items-center justify-center transition-colors"
+              >
+                {soc.label}
+              </a>
+            ))}
+          </div>
           <div className="mt-3.5">
             <PWAInstallButton variant="footer" />
           </div>
         </div>
 
+        {/* Column 2: Quick Categories */}
         <div>
           <h3 className="text-[14.5px] font-extrabold text-white mb-2.5 border-b border-white/15 pb-1.5">
-            प्रमुख श्रेणियाँ
+            प्रमुख श्रेणियाँ (Categories)
           </h3>
-          <div className="grid grid-cols-2 gap-y-1.5 gap-x-3 text-[12.5px]">
+          <div className="grid grid-cols-2 gap-y-1.5 gap-x-3 text-[13px]">
             {[
               ['chhattisgarh', 'छत्तीसगढ़'],
-              ['dpr-news', 'छत्तीसगढ़ DPR'],
               ['desh', 'देश'],
               ['duniya', 'दुनिया'],
               ['rajneeti', 'राजनीति'],
@@ -83,151 +121,110 @@ export function PortalFooter({
               ['manoranjan', 'मनोरंजन'],
               ['technology', 'टेक्नोलॉजी'],
               ['shiksha', 'शिक्षा'],
+              ['lifestyle', 'लाइफस्टाइल'],
               ['sarkari-naukri', 'सरकारी नौकरी'],
               ['dharma', 'धर्म व संस्कृति'],
             ].map(([slug, label]) => (
-              <button
+              <a
                 key={slug}
-                type="button"
-                onClick={() => onSelectCategory(slug)}
-                className="text-left hover:text-white transition-colors"
+                href={`/category/${encodeURIComponent(slug)}`}
+                onClick={(e) => handleSpaLinkClick(e, () => onSelectCategory(slug))}
+                className="text-left py-1 hover:text-white transition-colors"
               >
                 {label}
-              </button>
+              </a>
             ))}
             {onOpenRashifal && (
-              <button
-                type="button"
-                onClick={onOpenRashifal}
-                className="text-left font-bold text-amber-300 hover:text-white transition-colors col-span-2 mt-1"
+              <a
+                href="/rashifal"
+                onClick={(e) => handleSpaLinkClick(e, onOpenRashifal)}
+                className="text-left font-bold text-amber-300 hover:text-white transition-colors col-span-2 mt-1 py-1"
               >
-                ★ आज का दैनिक राशिफल (/rashifal)
-              </button>
+                ★ आज का दैनिक राशिफल
+              </a>
             )}
           </div>
         </div>
 
+        {/* Column 3: Important Policy & Compliance Links */}
         <div>
           <h3 className="text-[14.5px] font-extrabold text-white mb-2.5 border-b border-white/15 pb-1.5">
-            प्रमुख छत्तीसगढ़ जिले
+            महत्वपूर्ण नीतियाँ (Policies)
           </h3>
-          <div className="grid grid-cols-2 gap-y-1.5 gap-x-3 text-[12.5px]">
-            {CG_DISTRICTS.slice(0, 12).map((dist) => (
-              <button
-                key={dist}
-                type="button"
-                onClick={() => handleDistrictClick(dist)}
-                className="text-left hover:text-white transition-colors truncate"
+          <div className="flex flex-col gap-1 text-[13px]">
+            {POLICY_LINKS.map((item) => (
+              <a
+                key={item.page}
+                href={item.href}
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage(item.page))}
+                className="text-left py-1 hover:text-white transition-colors"
               >
-                {dist}
-              </button>
+                {item.label}
+              </a>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => onSelectCategory('chhattisgarh')}
-            className="mt-2.5 text-[12.5px] font-bold text-amber-300 hover:text-white transition-colors"
-          >
-            सभी {CG_DISTRICTS.length} जिलों की खबरें →
-          </button>
         </div>
 
-        <div>
+        {/* Column 4: Registered Office Address, Sitemaps, RSS & Copyright */}
+        <div className="min-w-0">
           <h3 className="text-[14.5px] font-extrabold text-white mb-2.5 border-b border-white/15 pb-1.5">
-            संस्थान, नीतियाँ एवं प्रबंधन
+            पंजीकृत कार्यालय एवं संपर्क
           </h3>
-          <div className="flex flex-col gap-1.5 text-[12.5px]">
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('about')}
-              className="text-left hover:text-white"
-            >
-              हमारे बारे में (About Us)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('editorial')}
-              className="text-left hover:text-white"
-            >
-              संपादकीय नीति (Editorial Policy)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('fact-check')}
-              className="text-left hover:text-white"
-            >
-              फैक्ट-चेक नीति (Fact Checking Policy)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('ownership')}
-              className="text-left hover:text-white"
-            >
-              स्वामित्व एवं प्रकाशक (Ownership & Publisher)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('privacy')}
-              className="text-left hover:text-white"
-            >
-              गोपनीयता नीति (Privacy Policy)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('disclaimer')}
-              className="text-left hover:text-white"
-            >
-              अस्वीकरण (Disclaimer)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('terms')}
-              className="text-left hover:text-white"
-            >
-              नियम एवं शर्तें (Terms & Conditions)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('corrections')}
-              className="text-left hover:text-white"
-            >
-              सुधार नीति (Correction Policy)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('grievance')}
-              className="text-left hover:text-white"
-            >
-              शिकायत निवारण (Grievance)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('contact')}
-              className="text-left hover:text-white"
-            >
-              संपर्क करें (Contact Us)
-            </button>
-            <button
-              type="button"
-              onClick={onOpenCitizen}
-              className="text-left hover:text-white"
-            >
-              नागरिक पत्रकारिता (खबर भेजें)
-            </button>
-            <a
-              href="/admin"
-              onClick={(e) => {
-                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && onOpenAdmin) {
-                  e.preventDefault();
-                  onOpenAdmin();
-                }
-              }}
-              className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white font-bold w-fit transition-colors"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>Admin Panel (/admin)</span>
-              <ExternalLink className="w-3.5 h-3.5 opacity-85" />
-            </a>
+          <div className="space-y-2.5 text-[13px]">
+            <p className="flex items-start gap-2 text-slate-300">
+              <MapPin className="w-4 h-4 text-[#F87171] shrink-0 mt-0.5" />
+              <span>
+                MediaMintNews संपादकीय कार्यालय, {officeAddress}
+              </span>
+            </p>
+            <p className="flex items-center gap-2">
+              <Mail className="w-4 h-4 text-[#F87171] shrink-0" />
+              <a
+                href={`mailto:${contactEmail}`}
+                className="hover:text-white transition-colors break-all"
+              >
+                {contactEmail}
+              </a>
+            </p>
+            <div className="pt-1 flex flex-wrap gap-2">
+              <a
+                href="/sitemap.xml"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[12px] font-semibold text-slate-200 transition-colors"
+              >
+                <Rss className="w-3.5 h-3.5 text-amber-300" />
+                <span>Sitemap</span>
+              </a>
+              <a
+                href="/news-sitemap.xml"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[12px] font-semibold text-slate-200 transition-colors"
+              >
+                <Rss className="w-3.5 h-3.5 text-amber-300" />
+                <span>News Sitemap</span>
+              </a>
+              <a
+                href="/feed.xml"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[12px] font-semibold text-slate-200 transition-colors"
+              >
+                <Rss className="w-3.5 h-3.5 text-amber-300" />
+                <span>RSS Feed</span>
+              </a>
+            </div>
+            <div className="pt-1 flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenCitizen}
+                className="text-left text-amber-300 hover:text-white font-semibold transition-colors"
+              >
+                नागरिक पत्रकारिता (खबर भेजें) →
+              </button>
+              <a
+                href="/grievance"
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('grievance'))}
+                className="text-left text-slate-300 hover:text-white transition-colors"
+              >
+                शिकायत निवारण (IT Rules 2021)
+              </a>
+            </div>
           </div>
         </div>
       </div>
@@ -239,66 +236,71 @@ export function PortalFooter({
             छत्तीसगढ़ के सभी {CG_DISTRICTS.length} जिले (District News):
           </p>
           <div className="flex flex-wrap gap-1.5">
-            {CG_DISTRICTS.map((dist) => (
-              <button
-                key={dist}
-                type="button"
-                onClick={() => handleDistrictClick(dist)}
-                className="px-2 py-0.5 rounded bg-white/8 hover:bg-[#D90429] text-[11px] font-medium text-slate-200 hover:text-white transition-colors"
-              >
-                {dist}
-              </button>
-            ))}
+            {CG_DISTRICTS.map((dist) => {
+              const distSlug = findDistrictByName(dist)?.slug;
+              const href = distSlug ? `/district/${distSlug}` : '/category/chhattisgarh';
+              return (
+                <a
+                  key={dist}
+                  href={href}
+                  onClick={(e) => handleSpaLinkClick(e, () => handleDistrictClick(dist))}
+                  className="px-2.5 py-1 rounded bg-white/8 hover:bg-[#D90429] text-[11.5px] font-medium text-slate-200 hover:text-white transition-colors"
+                >
+                  {dist}
+                </a>
+              );
+            })}
           </div>
         </div>
       </div>
 
+      {/* Bottom Legal & Copyright Strip */}
       <div className="border-t border-white/10">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-5 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] text-slate-400">
-          <span>© 2026 MediaMintNews — हर खबर, एक नई नज़र। सर्वाधिकार सुरक्षित।</span>
+          <span>© 2026 MediaMintNews. All Rights Reserved.</span>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('privacy')}
+            <a
+              href="/about"
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('about'))}
+              className="hover:text-white transition-colors"
+            >
+              About Us
+            </a>
+            <a
+              href="/privacy-policy"
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('privacy'))}
               className="hover:text-white transition-colors"
             >
               Privacy Policy
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('disclaimer')}
+            </a>
+            <a
+              href="/disclaimer"
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('disclaimer'))}
               className="hover:text-white transition-colors"
             >
               Disclaimer
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('terms')}
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('terms'))}
               className="hover:text-white transition-colors"
             >
-              Terms
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('corrections')}
+              Terms &amp; Conditions
+            </a>
+            <a
+              href="/editorial-policy"
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('editorial'))}
               className="hover:text-white transition-colors"
             >
-              Corrections
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('grievance')}
-              className="hover:text-white transition-colors"
-            >
-              Grievance
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInfoPage('contact')}
+              Editorial Policy
+            </a>
+            <a
+              href="/contact"
+              onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('contact'))}
               className="hover:text-white transition-colors"
             >
               Contact Us
-            </button>
+            </a>
             {onOpenConsentSettings && (
               <button
                 type="button"

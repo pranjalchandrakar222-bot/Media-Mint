@@ -71,6 +71,7 @@ export interface Article {
   eventDate?: string;
   imageUrl?: string;
   thumbnailUrl?: string;
+  imageAlt?: string;
   imageCaption?: string;
   imageCredit?: string;
   imageFocalPoint?: string;
@@ -86,6 +87,7 @@ export interface Article {
   isPinned: boolean;
   isEditorPick: boolean;
   isVideo: boolean;
+  isDemo?: boolean;
   factCheckVerdict?: string;
   /** Historical/legacy view count preserved for existing records */
   views: number;

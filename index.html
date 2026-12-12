@@ -4,15 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MediaMintNews | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें</title>
-    <meta name="description" content="छत्तीसगढ़, देश और दुनिया की ताजा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन की विश्वसनीय खबरें।" />
+    <meta name="description" content="छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन के विश्वसनीय समाचार MediaMintNews पर पढ़ें।" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://mediamintnews.com/" />
+    <link rel="alternate" type="application/rss+xml" title="MediaMintNews RSS Feed" href="https://mediamintnews.com/feed.xml" />
     <link rel="image_src" href="https://mediamintnews.com/og-default.jpg" />
     <meta property="og:site_name" content="MediaMintNews" />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="hi_IN" />
     <meta property="og:title" content="MediaMintNews | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें" />
-    <meta property="og:description" content="छत्तीसगढ़, देश और दुनिया की ताजा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन की विश्वसनीय खबरें।" />
+    <meta property="og:description" content="छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन के विश्वसनीय समाचार MediaMintNews पर पढ़ें।" />
     <meta property="og:url" content="https://mediamintnews.com/" />
     <meta property="og:image" content="https://mediamintnews.com/og-default.jpg" />
     <meta property="og:image:url" content="https://mediamintnews.com/og-default.jpg" />
@@ -23,11 +24,11 @@
     <meta property="og:image:alt" content="MediaMintNews | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="MediaMintNews | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें" />
-    <meta name="twitter:description" content="छत्तीसगढ़, देश और दुनिया की ताजा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन की विश्वसनीय खबरें।" />
+    <meta name="twitter:description" content="छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन के विश्वसनीय समाचार MediaMintNews पर पढ़ें।" />
     <meta name="twitter:image" content="https://mediamintnews.com/og-default.jpg" />
     <meta name="twitter:image:alt" content="MediaMintNews | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें" />
     <meta itemprop="name" content="MediaMintNews | छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें" />
-    <meta itemprop="description" content="छत्तीसगढ़, देश और दुनिया की ताजा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन की विश्वसनीय खबरें।" />
+    <meta itemprop="description" content="छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन के विश्वसनीय समाचार MediaMintNews पर पढ़ें।" />
     <meta itemprop="image" content="https://mediamintnews.com/og-default.jpg" />
 
     <!-- PWA & Icons -->
@@ -40,13 +41,34 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
-    <!-- Fonts -->
+    <!-- Fonts (Preconnected & Preloaded Devanagari subset with font-display: swap) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&family=Tiro+Devanagari+Hindi:ital@0;1&display=swap"
+    />
     <link
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&family=Tiro+Devanagari+Hindi:ital@0;1&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Google Consent Mode v2 Defaults (blocks personalised ads & analytics storage until consent) -->
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){window.dataLayer.push(arguments);}
+      window.gtag = window.gtag || gtag;
+      gtag('consent', 'default', {
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        analytics_storage: 'denied',
+        functionality_storage: 'granted',
+        security_storage: 'granted',
+        wait_for_update: 500
+      });
+    </script>
 
     <script type="application/ld+json" data-mmn-ld="org">
       {
@@ -59,7 +81,22 @@
           "url": "https://mediamintnews.com/pwa-512x512.png",
           "width": 512,
           "height": 512
-        }
+        },
+        "sameAs": [
+          "https://www.youtube.com/@mediamintnews",
+          "https://www.instagram.com/mediamintnews",
+          "https://www.facebook.com/mediamintnews",
+          "https://x.com/mediamintnews"
+        ],
+        "contactPoint": [
+          {
+            "@type": "ContactPoint",
+            "contactType": "editorial",
+            "email": "contact@mediamintnews.com",
+            "areaServed": "IN",
+            "availableLanguage": ["hi", "en"]
+          }
+        ]
       }
     </script>
     <script type="application/ld+json" data-mmn-ld="website">
@@ -68,7 +105,15 @@
         "@type": "WebSite",
         "name": "MediaMintNews",
         "url": "https://mediamintnews.com/",
-        "inLanguage": "hi-IN"
+        "inLanguage": "hi-IN",
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": {
+            "@type": "EntryPoint",
+            "urlTemplate": "https://mediamintnews.com/search?q={search_term_string}"
+          },
+          "query-input": "required name=search_term_string"
+        }
       }
     </script>
   </head>

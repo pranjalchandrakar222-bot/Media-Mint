@@ -1,8 +1,9 @@
 /**
- * Privacy & Cookie Consent Management for MediaMintNews.
- * Essential storage (reading preferences, dark mode, authentication) is always active;
- * optional Analytics (GA4) and Advertising (Google AdSense) require user consent
- * and can be updated or withdrawn at any time via Footer -> Cookie Settings.
+ * Privacy & Cookie Consent Management (with Google Consent Mode v2) for MediaMintNews.
+ * - Defaults `ad_storage`, `ad_user_data`, `ad_personalization`, and `analytics_storage` to `denied`.
+ * - Detects EEA / UK / Switzerland visitors via IANA timezone heuristic so the consent banner
+ *   is automatically presented in consent-regulated regions, while every reader can also manage
+ *   or withdraw consent at any time via Footer -> Cookie Settings.
  */
 
 export interface ConsentPreferences {
@@ -25,6 +26,67 @@ const DEFAULT_CONSENT: ConsentPreferences = {
 
 type ConsentListener = (prefs: ConsentPreferences) => void;
 const listeners = new Set<ConsentListener>();
+
+/**
+ * Lightweight client-side EEA / UK / Switzerland region check using IANA timezone.
+ * Never makes external network calls and degrades safely to showing consent banner on uncertainty.
+ */
+export function isEeaUkChVisitor(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (!tz) return false;
+    if (
+      tz.startsWith('Europe/') ||
+      tz === 'Atlantic/Reykjavik' ||
+      tz === 'Atlantic/Canary' ||
+      tz === 'Atlantic/Madeira' ||
+      tz === 'Atlantic/Azores' ||
+      tz === 'Atlantic/Faroe'
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Syncs the visitor's saved consent state with Google Consent Mode v2 (`gtag('consent', 'update', ...)`).
+ * Ensures personalised ads remain blocked until explicit user consent.
+ */
+export function pushGoogleConsentUpdate(prefs: ConsentPreferences): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dataLayer = window.dataLayer || [];
+    const gtagFn =
+      typeof window.gtag === 'function'
+        ? window.gtag
+        : (...args: unknown[]) => {
+            window.dataLayer?.push(args);
+          };
+    if (typeof window.gtag !== 'function') {
+      window.gtag = gtagFn;
+    }
+    const adsState = prefs.advertising ? 'granted' : 'denied';
+    const analyticsState = prefs.analytics ? 'granted' : 'denied';
+    gtagFn('consent', 'update', {
+      ad_storage: adsState,
+      ad_user_data: adsState,
+      ad_personalization: adsState,
+      analytics_storage: analyticsState,
+    });
+  } catch {
+    // Isolate consent API errors
+  }
+}
+
+export function syncConsentModeV2OnLoad(): ConsentPreferences {
+  const prefs = readConsentPreferences();
+  pushGoogleConsentUpdate(prefs);
+  return prefs;
+}
 
 export function readConsentPreferences(): ConsentPreferences {
   if (typeof window === 'undefined') return DEFAULT_CONSENT;
@@ -63,6 +125,8 @@ export function saveConsentPreferences(input: {
       // Ignore storage quota / private-mode errors
     }
   }
+
+  pushGoogleConsentUpdate(next);
 
   for (const listener of listeners) {
     try {

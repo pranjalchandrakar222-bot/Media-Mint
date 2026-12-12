@@ -7,8 +7,14 @@
  */
 
 import {
+  getEnvAdSenseClient,
+  getEnvGaMeasurementId,
+  getEnvGscVerification,
+} from '../config/siteConfig';
+import {
   hasAdvertisingConsent,
   hasAnalyticsConsent,
+  syncConsentModeV2OnLoad,
 } from './consentService';
 
 declare global {
@@ -24,20 +30,33 @@ const GA_ID_PATTERN = /^G-[A-Z0-9]{6,14}$/i;
 const ADSENSE_PUB_PATTERN = /^ca-pub-\d{16}$/;
 
 function getConfiguredMeasurementId(settingsId?: string): string {
-  const envId = (import.meta.env.VITE_GA_MEASUREMENT_ID as string | undefined)?.trim();
+  const envId = getEnvGaMeasurementId();
   const candidate = (settingsId?.trim() || envId || '').toUpperCase();
   return GA_ID_PATTERN.test(candidate) ? candidate : '';
 }
 
 function getConfiguredGscToken(settingsToken?: string): string {
-  const envToken = (import.meta.env.VITE_GSC_VERIFICATION as string | undefined)?.trim();
+  const envToken = getEnvGscVerification();
   return (settingsToken?.trim() || envToken || '').slice(0, 120);
 }
 
 export function getConfiguredAdSensePublisherId(settingsPubId?: string): string {
-  const envId = (import.meta.env.VITE_ADSENSE_PUBLISHER_ID as string | undefined)?.trim();
+  const envId = getEnvAdSenseClient();
   const candidate = settingsPubId?.trim() || envId || '';
   return ADSENSE_PUB_PATTERN.test(candidate) ? candidate : '';
+}
+
+export function isAdRestrictedRoute(pathname?: string): boolean {
+  const path = (
+    pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/')
+  ).toLowerCase();
+  return (
+    path.startsWith('/admin') ||
+    path.startsWith('/login') ||
+    path.startsWith('/search') ||
+    path.startsWith('/bookmarks') ||
+    path.startsWith('/404')
+  );
 }
 
 export function initAnalyticsAndSearchConsole(options: {
@@ -47,6 +66,9 @@ export function initAnalyticsAndSearchConsole(options: {
   adsenseEnabled?: boolean;
 }): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  // Ensure Google Consent Mode v2 matches persisted user preference before loading tags
+  syncConsentModeV2OnLoad();
 
   // 1. Google Search Console verification meta tag (non-tracking site ownership meta)
   const gscToken = getConfiguredGscToken(options.gscVerificationCode);
@@ -76,12 +98,13 @@ export function initAnalyticsAndSearchConsole(options: {
     existingAdMeta.remove();
   }
 
-  // 3. Google AdSense script (ONLY when enabled, valid real publisher ID, public route, & ad consent granted)
-  const isAdminRoute = window.location.pathname.startsWith('/admin');
+  // 3. Google AdSense script (ONLY when enabled, valid real publisher ID, public content route, & ad consent granted)
+  const restricted = isAdRestrictedRoute(window.location.pathname);
+  const adSenseActive = Boolean(options.adsenseEnabled || getEnvAdSenseClient());
   if (
-    !isAdminRoute &&
+    !restricted &&
     pubId &&
-    options.adsenseEnabled &&
+    adSenseActive &&
     hasAdvertisingConsent() &&
     window.__mmnAdsenseLoadedId !== pubId
   ) {

@@ -128,14 +128,18 @@ export function MediaMintLogo({
 
   if (onClick) {
     return (
-      <button
-        type="button"
-        onClick={onClick}
-        className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D90429] rounded-lg"
+      <a
+        href="/"
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          onClick();
+        }}
+        className="inline-block text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D90429] rounded-lg"
         aria-label="MediaMintNews होम"
       >
         {content}
-      </button>
+      </a>
     );
   }
 

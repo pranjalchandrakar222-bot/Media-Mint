@@ -1,14 +1,16 @@
 import type { Category, LanguageMode } from '../types/cms';
 
-const HINDI_DAYS = [
-  'रविवार',
-  'सोमवार',
-  'मंगलवार',
-  'बुधवार',
-  'गुरुवार',
-  'शुक्रवार',
-  'शनिवार',
-];
+const IST_TIMEZONE = 'Asia/Kolkata';
+
+const HINDI_WEEKDAY_MAP: Record<string, string> = {
+  Sun: 'रविवार',
+  Mon: 'सोमवार',
+  Tue: 'मंगलवार',
+  Wed: 'बुधवार',
+  Thu: 'गुरुवार',
+  Fri: 'शुक्रवार',
+  Sat: 'शनिवार',
+};
 
 const HINDI_MONTHS = [
   'जनवरी',
@@ -25,39 +27,102 @@ const HINDI_MONTHS = [
   'दिसंबर',
 ];
 
+function extractIstParts(date: Date): {
+  weekdayShort: string;
+  year: number;
+  month: number;
+  day: number;
+  hour24: number;
+  minute: number;
+} {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: IST_TIMEZONE,
+    weekday: 'short',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  const rawHour = Number(get('hour')) || 0;
+  return {
+    weekdayShort: get('weekday'),
+    year: Number(get('year')) || date.getUTCFullYear(),
+    month: Math.max(1, Math.min(12, Number(get('month')) || 1)),
+    day: Number(get('day')) || 1,
+    hour24: rawHour === 24 ? 0 : rawHour,
+    minute: Number(get('minute')) || 0,
+  };
+}
+
+/**
+ * Strips raw government press-release prefixes (e.g., "DPR छत्तीसगढ़:", "PIB:")
+ * so displayed headlines read as original journalistic titles.
+ */
+export function formatCleanHeadline(title?: string): string {
+  const raw = String(title || '').trim();
+  if (!raw) return '';
+  const cleaned = raw
+    .replace(
+      /^(?:DPR\s*(?:छत्तीसगढ़|छत्तीसगढ़|CG|न्यूज़|अपडेट|समाचार)?|जनसंपर्क\s*छत्तीसगढ़|PIB\s*(?:इंडिया|भारत|न्यूज़|अपडेट)?|प्रेस\s*विज्ञप्ति)\s*[:：–—-]\s*/i,
+      ''
+    )
+    .trim();
+  return cleaned || raw;
+}
+
+export function formatReadingTime(
+  readMinutes?: number,
+  lang: LanguageMode = 'hi'
+): string {
+  const mins = Math.max(1, Math.round(Number(readMinutes) || 2));
+  return lang === 'hi' ? `${mins} मिनट पढ़ें` : `${mins} min read`;
+}
+
 export function formatPortalDate(date: Date = new Date(), lang: LanguageMode = 'hi'): string {
   if (lang === 'en') {
-    return date.toLocaleDateString('en-IN', {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: IST_TIMEZONE,
       weekday: 'long',
       day: 'numeric',
       month: 'long',
       year: 'numeric',
-    });
+    }).format(date);
   }
-  return `${HINDI_DAYS[date.getDay()]}, ${date.getDate()} ${HINDI_MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+  const p = extractIstParts(date);
+  const weekdayHi = HINDI_WEEKDAY_MAP[p.weekdayShort] || new Intl.DateTimeFormat('hi-IN', {
+    timeZone: IST_TIMEZONE,
+    weekday: 'long',
+  }).format(date);
+  return `${weekdayHi}, ${p.day} ${HINDI_MONTHS[p.month - 1]} ${p.year}`;
 }
 
 export function formatArticleDateShort(iso: string, lang: LanguageMode = 'hi'): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   if (lang === 'en') {
-    return d.toLocaleDateString('en-IN', {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: IST_TIMEZONE,
       day: 'numeric',
       month: 'short',
       year: 'numeric',
-    });
+    }).format(d);
   }
-  return `${d.getDate()} ${HINDI_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  const p = extractIstParts(d);
+  return `${p.day} ${HINDI_MONTHS[p.month - 1]} ${p.year}`;
 }
 
 export function formatArticleDateTime(iso: string, lang: LanguageMode = 'hi'): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const h = d.getHours();
-  const mins = String(d.getMinutes()).padStart(2, '0');
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${formatArticleDateShort(iso, lang)}, ${String(h12).padStart(2, '0')}:${mins} ${ampm}`;
+  const p = extractIstParts(d);
+  const mins = String(p.minute).padStart(2, '0');
+  const ampm = p.hour24 >= 12 ? 'PM' : 'AM';
+  const h12 = p.hour24 % 12 === 0 ? 12 : p.hour24 % 12;
+  return `${formatArticleDateShort(iso, lang)}, ${String(h12).padStart(2, '0')}:${mins} ${ampm} IST`;
 }
 
 export function formatRelativeTime(iso: string, lang: LanguageMode = 'hi'): string {

@@ -3,18 +3,16 @@ import {
   Bell,
   Calendar,
   ChevronDown,
-  ExternalLink,
   Home,
   MapPin,
   Menu,
   Moon,
   Search,
-  ShieldCheck,
   Sun,
-  User,
   X,
 } from 'lucide-react';
-import type { User as FirebaseUser } from 'firebase/auth';
+import { SITE_CONFIG, handleSpaLinkClick } from '../config/siteConfig';
+import { findDistrictByName } from '../data/cgDistrictsMeta';
 import { CG_DISTRICTS } from '../data/seedCatalog';
 import type { Category, LanguageMode, SiteSettings } from '../types/cms';
 import { formatPortalDate } from '../utils/formatters';
@@ -30,8 +28,6 @@ interface PortalHeaderProps {
   darkMode: boolean;
   searchQuery: string;
   unreadAlerts: number;
-  currentUser: FirebaseUser | null;
-  isAdmin: boolean;
   onNavigateHome: () => void;
   onSelectCategory: (slug: string, subcategory?: string) => void;
   onSelectDistrict: (district: string) => void;
@@ -40,8 +36,6 @@ interface PortalHeaderProps {
   onSearchChange: (q: string) => void;
   onSearchSubmit: () => void;
   onOpenAlerts: () => void;
-  onOpenAuth: () => void;
-  onOpenAdmin: () => void;
   onOpenCitizen: () => void;
   onOpenInfoPage: (page: 'about' | 'advertise' | 'contact') => void;
 }
@@ -70,8 +64,6 @@ export function PortalHeader({
   darkMode,
   searchQuery,
   unreadAlerts,
-  currentUser,
-  isAdmin,
   onNavigateHome,
   onSelectCategory,
   onSelectDistrict,
@@ -80,8 +72,6 @@ export function PortalHeader({
   onSearchChange,
   onSearchSubmit,
   onOpenAlerts,
-  onOpenAuth,
-  onOpenAdmin,
   onOpenCitizen,
   onOpenInfoPage,
 }: PortalHeaderProps) {
@@ -132,58 +122,75 @@ export function PortalHeader({
                     <span className="text-[12px] font-extrabold text-[#0D1B3E] dark:text-white">
                       छत्तीसगढ़ के सभी {CG_DISTRICTS.length} जिले चुनें
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectCategory('chhattisgarh');
-                        setDistrictMenuOpen(false);
-                      }}
+                    <a
+                      href="/category/chhattisgarh"
+                      onClick={(e) =>
+                        handleSpaLinkClick(e, () => {
+                          onSelectCategory('chhattisgarh');
+                          setDistrictMenuOpen(false);
+                        })
+                      }
                       className="text-[11.5px] font-bold text-[#D90429] hover:underline"
                     >
                       सभी खबरें देखें →
-                    </button>
+                    </a>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[320px] overflow-y-auto pr-1">
-                    {CG_DISTRICTS.map((dist) => (
-                      <button
-                        key={dist}
-                        type="button"
-                        onClick={() => {
-                          onSelectDistrict(dist);
-                          setDistrictMenuOpen(false);
-                        }}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] truncate hover:bg-[#F4F6FA] dark:hover:bg-slate-700 transition-colors ${
-                          selectedDistrict === dist
-                            ? 'font-bold text-[#D90429] bg-red-50/70 dark:bg-red-950/30'
-                            : 'font-medium'
-                        }`}
-                      >
-                        {dist}
-                      </button>
-                    ))}
+                    {CG_DISTRICTS.map((dist) => {
+                      const distSlug = findDistrictByName(dist)?.slug;
+                      const distHref = distSlug
+                        ? `/district/${distSlug}`
+                        : `/category/chhattisgarh`;
+                      return (
+                        <a
+                          key={dist}
+                          href={distHref}
+                          onClick={(e) =>
+                            handleSpaLinkClick(e, () => {
+                              onSelectDistrict(dist);
+                              setDistrictMenuOpen(false);
+                            })
+                          }
+                          className={`block w-full text-left px-2.5 py-1.5 rounded-lg text-[12.5px] truncate hover:bg-[#F4F6FA] dark:hover:bg-slate-700 transition-colors ${
+                            selectedDistrict === dist
+                              ? 'font-bold text-[#D90429] bg-red-50/70 dark:bg-red-950/30'
+                              : 'font-medium'
+                          }`}
+                        >
+                          {dist}
+                        </a>
+                      );
+                    })}
                   </div>
                 </div>
               )}
             </div>
           </div>
 
-          {/* Right: Links, Dark Mode, Admin Login & Social Icons */}
+          {/* Right: Links, Dark Mode & Social Icons */}
           <div className="flex items-center gap-2 sm:gap-4 shrink-0">
             <div className="hidden md:flex items-center gap-4 text-slate-200">
-              <button
-                type="button"
-                onClick={() => onOpenInfoPage('about')}
+              <a
+                href="/about"
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('about'))}
                 className="hover:text-white transition-colors whitespace-nowrap"
               >
                 {language === 'hi' ? 'हमारे बारे में' : 'About'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenInfoPage('advertise')}
+              </a>
+              <a
+                href="/contact"
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('contact'))}
+                className="hover:text-white transition-colors whitespace-nowrap"
+              >
+                {language === 'hi' ? 'संपर्क करें' : 'Contact'}
+              </a>
+              <a
+                href="/advertise"
+                onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('advertise'))}
                 className="hover:text-white transition-colors whitespace-nowrap"
               >
                 {language === 'hi' ? 'विज्ञापन' : 'Advertise'}
-              </button>
+              </a>
               <button
                 type="button"
                 onClick={onOpenCitizen}
@@ -195,72 +202,48 @@ export function PortalHeader({
 
             <PWAInstallButton variant="header" />
 
-            <a
-              href="/admin"
-              onClick={(e) => {
-                if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
-                  e.preventDefault();
-                  onOpenAdmin();
-                }
-              }}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 hover:bg-[#D90429] text-[11.5px] font-semibold text-white transition-colors whitespace-nowrap"
-              title="Open Admin Panel (/admin)"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isAdmin ? 'Admin CMS' : 'Admin Panel'}</span>
-              <ExternalLink className="w-3 h-3 opacity-80" />
-            </a>
-
             <button
               type="button"
               onClick={onToggleDarkMode}
               aria-label={darkMode ? 'लाइट मोड' : 'डार्क मोड'}
-              className="p-1 text-slate-200 hover:text-white transition-colors"
+              className="p-1.5 text-slate-200 hover:text-white transition-colors"
             >
               {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
 
-            {/* Compact Social Icons matching top-right of mockup */}
+            {/* Compact Social Icons matching top-right of masthead */}
             <div className="hidden lg:flex items-center gap-2 text-slate-200 pl-1 border-l border-white/15">
               <a
-                href="#youtube"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onSelectCategory('video');
-                }}
+                href={SITE_CONFIG.socialLinks.youtube}
+                target="_blank"
+                rel="noopener noreferrer"
                 aria-label="YouTube"
                 className="hover:text-[#FF0000] transition-colors text-[11px] font-bold"
               >
                 YT
               </a>
               <a
-                href="#instagram"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onOpenInfoPage('contact');
-                }}
+                href={SITE_CONFIG.socialLinks.instagram}
+                target="_blank"
+                rel="noopener noreferrer"
                 aria-label="Instagram"
                 className="hover:text-pink-400 transition-colors text-[11px] font-bold"
               >
                 IG
               </a>
               <a
-                href="#facebook"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onOpenInfoPage('contact');
-                }}
+                href={SITE_CONFIG.socialLinks.facebook}
+                target="_blank"
+                rel="noopener noreferrer"
                 aria-label="Facebook"
                 className="hover:text-sky-400 transition-colors text-[11px] font-bold"
               >
                 FB
               </a>
               <a
-                href="#x"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onOpenInfoPage('contact');
-                }}
+                href={SITE_CONFIG.socialLinks.x}
+                target="_blank"
+                rel="noopener noreferrer"
                 aria-label="X"
                 className="hover:text-white transition-colors text-[11px] font-bold"
               >
@@ -332,35 +315,10 @@ export function PortalHeader({
           <button
             type="button"
             onClick={onToggleLanguage}
-            className="inline-flex items-center gap-0.5 sm:gap-1 px-2.5 sm:px-4 h-8 sm:h-10 rounded-full bg-[#D90429] hover:bg-[#B80322] text-white text-[12px] sm:text-[14px] font-bold shadow-xs transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-0.5 sm:gap-1 px-3 sm:px-4 min-h-[38px] sm:h-10 rounded-full bg-[#D90429] hover:bg-[#B80322] text-white text-[12.5px] sm:text-[14px] font-bold shadow-xs transition-colors whitespace-nowrap shrink-0"
           >
             <span>{language === 'hi' ? 'हिंदी' : 'EN'}</span>
             <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-          </button>
-
-          {/* Optional Reader Login / Profile Button */}
-          <button
-            type="button"
-            onClick={onOpenAuth}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 h-9 sm:h-10 rounded-full border border-slate-300 dark:border-slate-600 text-[13px] font-semibold text-[#0D1B3E] dark:text-slate-100 hover:border-[#0D1B3E] dark:hover:border-slate-300 transition-colors whitespace-nowrap shrink-0"
-          >
-            {currentUser?.photoURL ? (
-              <img
-                src={currentUser.photoURL}
-                alt={currentUser.displayName || 'User'}
-                referrerPolicy="no-referrer"
-                className="w-5 h-5 rounded-full object-cover"
-              />
-            ) : (
-              <User className="w-4 h-4" />
-            )}
-            <span className="max-w-[90px] truncate">
-              {currentUser
-                ? currentUser.displayName?.split(' ')[0] || 'प्रोफ़ाइल'
-                : language === 'hi'
-                ? 'लॉगिन'
-                : 'Login'}
-            </span>
           </button>
         </div>
       </div>
@@ -371,10 +329,10 @@ export function PortalHeader({
           aria-label="मुख्य न्यूज़ श्रेणियाँ"
           className="w-full bg-[#0D1B3E] text-white rounded-xl px-1.5 py-1 flex items-center gap-0.5 sm:gap-1 shadow-sm relative"
         >
-          {/* Active Crimson Home Button */}
-          <button
-            type="button"
-            onClick={onNavigateHome}
+          {/* Active Crimson Home Link */}
+          <a
+            href="/"
+            onClick={(e) => handleSpaLinkClick(e, onNavigateHome)}
             className={`inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 rounded-lg text-[13px] sm:text-[14px] font-bold transition-colors whitespace-nowrap shrink-0 ${
               activeCategory === 'home'
                 ? 'bg-[#D90429] text-white shadow-xs'
@@ -383,7 +341,7 @@ export function PortalHeader({
           >
             <Home className="w-4 h-4" />
             <span>{language === 'hi' ? 'होम' : 'Home'}</span>
-          </button>
+          </a>
 
           {/* Horizontal scrollable category links on mobile, overflow-visible on lg so mega-menus never clip */}
           <div className="flex items-center gap-0.5 overflow-x-auto lg:overflow-visible no-scrollbar flex-1 min-w-0">
@@ -399,12 +357,14 @@ export function PortalHeader({
                   onMouseEnter={() => setOpenDropdown(cat.slug)}
                   onMouseLeave={() => setOpenDropdown(null)}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectCategory(cat.slug);
-                      setOpenDropdown(null);
-                    }}
+                  <a
+                    href={`/category/${encodeURIComponent(cat.slug)}`}
+                    onClick={(e) =>
+                      handleSpaLinkClick(e, () => {
+                        onSelectCategory(cat.slug);
+                        setOpenDropdown(null);
+                      })
+                    }
                     className={`inline-flex items-center gap-1 px-2.5 sm:px-3 h-9 rounded-lg text-[13.5px] font-semibold transition-colors whitespace-nowrap ${
                       isActive
                         ? 'bg-[#D90429] text-white'
@@ -415,7 +375,7 @@ export function PortalHeader({
                     {cat.subcategories.length > 0 && (
                       <ChevronDown className="w-3 h-3 opacity-75" />
                     )}
-                  </button>
+                  </a>
 
                   {isOpen && cat.subcategories.length > 0 && (
                     <div className="hidden lg:block absolute left-0 top-full pt-1 z-50">
@@ -428,52 +388,63 @@ export function PortalHeader({
                                 छत्तीसगढ़ के सभी {cat.subcategories.length} जिलों की खबरें
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSelectCategory(cat.slug);
-                                setOpenDropdown(null);
-                              }}
+                            <a
+                              href={`/category/${encodeURIComponent(cat.slug)}`}
+                              onClick={(e) =>
+                                handleSpaLinkClick(e, () => {
+                                  onSelectCategory(cat.slug);
+                                  setOpenDropdown(null);
+                                })
+                              }
                               className="text-[12px] font-bold text-[#D90429] hover:underline"
                             >
                               पूरा छत्तीसगढ़ देखें →
-                            </button>
+                            </a>
                           </div>
                           <div className="grid grid-cols-3 gap-1 max-h-[360px] overflow-y-auto pr-1">
-                            {cat.subcategories.map((sub) => (
-                              <button
-                                key={sub}
-                                type="button"
-                                onClick={() => {
-                                  onSelectDistrict(sub);
-                                  onSelectCategory(cat.slug, sub);
-                                  setOpenDropdown(null);
-                                }}
-                                className={`w-full text-left px-3 py-1.5 rounded-lg text-[12.5px] font-semibold truncate transition-colors hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] ${
-                                  selectedDistrict === sub
-                                    ? 'bg-red-50/80 dark:bg-red-950/30 text-[#D90429]'
-                                    : ''
-                                }`}
-                              >
-                                {sub}
-                              </button>
-                            ))}
+                            {cat.subcategories.map((sub) => {
+                              const distSlug = findDistrictByName(sub)?.slug;
+                              const href = distSlug
+                                ? `/district/${distSlug}`
+                                : `/category/${encodeURIComponent(cat.slug)}`;
+                              return (
+                                <a
+                                  key={sub}
+                                  href={href}
+                                  onClick={(e) =>
+                                    handleSpaLinkClick(e, () => {
+                                      onSelectDistrict(sub);
+                                      setOpenDropdown(null);
+                                    })
+                                  }
+                                  className={`block w-full text-left px-3 py-1.5 rounded-lg text-[12.5px] font-semibold truncate transition-colors hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] ${
+                                    selectedDistrict === sub
+                                      ? 'bg-red-50/80 dark:bg-red-950/30 text-[#D90429]'
+                                      : ''
+                                  }`}
+                                >
+                                  {sub}
+                                </a>
+                              );
+                            })}
                           </div>
                         </div>
                       ) : (
                         <div className="w-48 bg-white dark:bg-[#1E293B] text-[#0D1B3E] dark:text-slate-100 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5">
                           {cat.subcategories.map((sub) => (
-                            <button
+                            <a
                               key={sub}
-                              type="button"
-                              onClick={() => {
-                                onSelectCategory(cat.slug, sub);
-                                setOpenDropdown(null);
-                              }}
-                              className="w-full text-left px-4 py-1.5 text-[13px] font-medium hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] transition-colors"
+                              href={`/category/${encodeURIComponent(cat.slug)}`}
+                              onClick={(e) =>
+                                handleSpaLinkClick(e, () => {
+                                  onSelectCategory(cat.slug, sub);
+                                  setOpenDropdown(null);
+                                })
+                              }
+                              className="block w-full text-left px-4 py-1.5 text-[13px] font-medium hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] transition-colors"
                             >
                               {sub}
-                            </button>
+                            </a>
                           ))}
                         </div>
                       )}
@@ -504,29 +475,33 @@ export function PortalHeader({
                 <div className="absolute right-0 top-full pt-1 z-50">
                   <div className="w-56 bg-white dark:bg-[#1E293B] text-[#0D1B3E] dark:text-slate-100 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-2">
                     {extraCategories.map((cat) => (
-                      <button
+                      <a
                         key={cat.slug}
-                        type="button"
-                        onClick={() => {
-                          onSelectCategory(cat.slug);
-                          setOpenDropdown(null);
-                        }}
-                        className="w-full text-left px-4 py-1.5 text-[13px] font-medium hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] transition-colors"
+                        href={`/category/${encodeURIComponent(cat.slug)}`}
+                        onClick={(e) =>
+                          handleSpaLinkClick(e, () => {
+                            onSelectCategory(cat.slug);
+                            setOpenDropdown(null);
+                          })
+                        }
+                        className="block w-full text-left px-4 py-1.5 text-[13px] font-medium hover:bg-[#F4F6FA] dark:hover:bg-slate-700 hover:text-[#D90429] transition-colors"
                       >
                         {language === 'hi' ? cat.nameHi : cat.nameEn}
-                      </button>
+                      </a>
                     ))}
                     <div className="my-1.5 border-t border-slate-200 dark:border-slate-700" />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectCategory('video');
-                        setOpenDropdown(null);
-                      }}
-                      className="w-full text-left px-4 py-1.5 text-[13px] font-bold text-[#D90429] hover:bg-red-50 dark:hover:bg-slate-700"
+                    <a
+                      href="/category/video"
+                      onClick={(e) =>
+                        handleSpaLinkClick(e, () => {
+                          onSelectCategory('video');
+                          setOpenDropdown(null);
+                        })
+                      }
+                      className="block w-full text-left px-4 py-1.5 text-[13px] font-bold text-[#D90429] hover:bg-red-50 dark:hover:bg-slate-700"
                     >
                       वीडियो न्यूज़
-                    </button>
+                    </a>
                     <button
                       type="button"
                       onClick={() => {
@@ -599,13 +574,15 @@ export function PortalHeader({
                   return (
                     <div key={cat.slug}>
                       <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelectCategory(cat.slug);
-                            setMobileDrawerOpen(false);
-                          }}
-                          className={`flex-1 text-left px-3 py-2.5 rounded-lg text-[14px] font-semibold flex items-center justify-between ${
+                        <a
+                          href={`/category/${encodeURIComponent(cat.slug)}`}
+                          onClick={(e) =>
+                            handleSpaLinkClick(e, () => {
+                              onSelectCategory(cat.slug);
+                              setMobileDrawerOpen(false);
+                            })
+                          }
+                          className={`flex-1 min-h-[44px] text-left px-3 py-2.5 rounded-lg text-[14px] font-semibold flex items-center justify-between ${
                             activeCategory === cat.slug
                               ? 'bg-[#D90429] text-white'
                               : 'text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -619,13 +596,13 @@ export function PortalHeader({
                                 : cat.subcategories.length}
                             </span>
                           )}
-                        </button>
+                        </a>
                         {isCg && cat.subcategories.length > 0 && (
                           <button
                             type="button"
                             onClick={() => setMobileCgExpanded((prev) => !prev)}
                             aria-label="छत्तीसगढ़ जिले खोलें"
-                            className="p-2.5 rounded-lg text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-[#0D1B3E] dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                           >
                             <ChevronDown
                               className={`w-4 h-4 transition-transform ${
@@ -639,24 +616,31 @@ export function PortalHeader({
                       {isCg && mobileCgExpanded && cat.subcategories.length > 0 && (
                         <div className="mt-1 mb-2 pl-2 pr-1 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
                           <div className="grid grid-cols-2 gap-1 max-h-56 overflow-y-auto pr-1">
-                            {cat.subcategories.map((dist) => (
-                              <button
-                                key={dist}
-                                type="button"
-                                onClick={() => {
-                                  onSelectDistrict(dist);
-                                  onSelectCategory('chhattisgarh', dist);
-                                  setMobileDrawerOpen(false);
-                                }}
-                                className={`text-left px-2.5 py-1.5 rounded-md text-[12px] font-semibold truncate transition-colors ${
-                                  selectedDistrict === dist
-                                    ? 'bg-[#D90429] text-white'
-                                    : 'text-[#0D1B3E] dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
-                                }`}
-                              >
-                                {dist}
-                              </button>
-                            ))}
+                            {cat.subcategories.map((dist) => {
+                              const distSlug = findDistrictByName(dist)?.slug;
+                              const href = distSlug
+                                ? `/district/${distSlug}`
+                                : `/category/chhattisgarh`;
+                              return (
+                                <a
+                                  key={dist}
+                                  href={href}
+                                  onClick={(e) =>
+                                    handleSpaLinkClick(e, () => {
+                                      onSelectDistrict(dist);
+                                      setMobileDrawerOpen(false);
+                                    })
+                                  }
+                                  className={`block text-left px-2.5 py-2 rounded-md text-[12px] font-semibold truncate transition-colors ${
+                                    selectedDistrict === dist
+                                      ? 'bg-[#D90429] text-white'
+                                      : 'text-[#0D1B3E] dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
+                                  }`}
+                                >
+                                  {dist}
+                                </a>
+                              );
+                            })}
                           </div>
                         </div>
                       )}
@@ -669,27 +653,40 @@ export function PortalHeader({
               <PWAInstallButton variant="drawer" />
               <div className="flex items-center gap-2">
                 <a
-                  href="/admin"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setMobileDrawerOpen(false)}
-                  className="flex-1 py-2.5 rounded-lg bg-[#0D1B3E] text-white text-xs font-bold text-center inline-flex items-center justify-center gap-1.5"
+                  href="/about"
+                  onClick={(e) =>
+                    handleSpaLinkClick(e, () => {
+                      onOpenInfoPage('about');
+                      setMobileDrawerOpen(false);
+                    })
+                  }
+                  className="flex-1 min-h-[44px] flex items-center justify-center py-2.5 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0D1B3E] dark:text-white text-center"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>Open Admin Panel</span>
-                  <ExternalLink className="w-3 h-3 opacity-80" />
+                  हमारे बारे में
                 </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenAuth();
-                    setMobileDrawerOpen(false);
-                  }}
-                  className="px-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0D1B3E] dark:text-white"
+                <a
+                  href="/contact"
+                  onClick={(e) =>
+                    handleSpaLinkClick(e, () => {
+                      onOpenInfoPage('contact');
+                      setMobileDrawerOpen(false);
+                    })
+                  }
+                  className="flex-1 min-h-[44px] flex items-center justify-center py-2.5 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0D1B3E] dark:text-white text-center"
                 >
-                  {currentUser ? 'खाता' : 'लॉगिन'}
-                </button>
+                  संपर्क करें
+                </a>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCitizen();
+                  setMobileDrawerOpen(false);
+                }}
+                className="w-full min-h-[44px] py-2.5 px-3 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-xs font-bold text-center transition-colors"
+              >
+                खबर भेजें (Citizen News)
+              </button>
             </div>
           </div>
         </div>

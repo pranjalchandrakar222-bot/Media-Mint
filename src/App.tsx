@@ -51,7 +51,7 @@ import type {
   SiteSettings,
   UserProfile,
 } from './types/cms';
-import { playAlertChime } from './utils/formatters';
+import { formatCleanHeadline, playAlertChime } from './utils/formatters';
 import { applyRouteSeo } from './utils/seoManager';
 import {
   findArticleBySlugOrId,
@@ -68,8 +68,10 @@ import {
 import {
   readConsentPreferences,
   subscribeConsentPreferences,
+  syncConsentModeV2OnLoad,
   type ConsentPreferences,
 } from './services/consentService';
+import { SITE_CONFIG } from './config/siteConfig';
 import { recordArticlePageView } from './services/viewTrackingService';
 import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
 import { PortalHeader } from './components/PortalHeader';
@@ -118,7 +120,7 @@ type RouteState =
   | { page: 'admin_login' }
   | { page: 'admin' }
   | { page: 'article'; articleId: string }
-  | { page: 'category'; slug: string; subcategory?: string }
+  | { page: 'category'; slug: string; subcategory?: string; pageNum?: number }
   | { page: 'district'; slug: string }
   | { page: 'author'; authorId: string }
   | { page: 'video' }
@@ -128,11 +130,21 @@ type RouteState =
   | { page: 'info'; infoPage: InfoPageType }
   | { page: 'not_found'; path: string };
 
+const EDITORIAL_DESK_REPORTER: Reporter = {
+  id: 'editorial-desk',
+  name: 'संपादकीय डेस्क, महासमुंद',
+  designation: 'संपादकीय डेस्क, MediaMintNews',
+  location: 'महासमुंद, छत्तीसगढ़',
+  bio: 'MediaMintNews संपादकीय डेस्क छत्तीसगढ़ के सभी 33 जिलों, राष्ट्रीय नीतियों, प्रशासन, शिक्षा, खेल और जनहित से जुड़े समाचारों की तथ्य-आधारित और निष्पक्ष रिपोर्टिंग के लिए समर्पित है।',
+  verified: true,
+  active: true,
+};
+
 const INFO_PATH_BY_TYPE: Record<InfoPageType, string> = {
   about: '/about',
   contact: '/contact',
   privacy: '/privacy-policy',
-  terms: '/terms',
+  terms: '/terms-and-conditions',
   disclaimer: '/disclaimer',
   editorial: '/editorial-policy',
   'fact-check': '/fact-check-policy',
@@ -147,12 +159,14 @@ const INFO_TYPE_BY_PATH: Record<string, InfoPageType> = {
   '/contact': 'contact',
   '/privacy-policy': 'privacy',
   '/privacy': 'privacy',
+  '/terms-and-conditions': 'terms',
   '/terms': 'terms',
   '/disclaimer': 'disclaimer',
   '/editorial-policy': 'editorial',
   '/fact-check-policy': 'fact-check',
   '/corrections-policy': 'corrections',
   '/ownership-publisher': 'ownership',
+  '/ownership': 'ownership',
   '/grievance': 'grievance',
   '/advertise': 'advertise',
 };
@@ -176,7 +190,7 @@ function parsePathname(pathname: string, search: string): RouteState {
   const params = new URLSearchParams(search);
 
   if (clean === '/' || clean === '/index.html') return { page: 'home' };
-  if (clean === '/admin/login') return { page: 'admin_login' };
+  if (clean === '/admin/login' || clean === '/login') return { page: 'admin_login' };
   if (clean === '/admin' || clean.startsWith('/admin/')) return { page: 'admin' };
   if (clean === '/video') return { page: 'video' };
   if (clean === '/rashifal') return { page: 'rashifal' };
@@ -190,9 +204,12 @@ function parsePathname(pathname: string, search: string): RouteState {
     if (articleId) return { page: 'article', articleId };
   }
   if (clean.startsWith('/category/')) {
-    const slug = decodeURIComponent(clean.slice('/category/'.length));
+    const rawSlug = decodeURIComponent(clean.slice('/category/'.length));
+    const slug = rawSlug === 'rajniti' ? 'rajneeti' : rawSlug;
     const sub = params.get('sub') || undefined;
-    if (slug) return { page: 'category', slug, subcategory: sub };
+    const rawPage = Number(params.get('page'));
+    const pageNum = Number.isInteger(rawPage) && rawPage > 1 ? rawPage : undefined;
+    if (slug) return { page: 'category', slug, subcategory: sub, pageNum };
   }
   if (clean.startsWith('/district/')) {
     const slug = decodeURIComponent(clean.slice('/district/'.length));
@@ -237,7 +254,14 @@ export default function App() {
     }
     return 'महासमुंद';
   });
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('q') || '';
+    } catch {
+      return '';
+    }
+  });
 
   // Auth & RBAC state
   const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(null);
@@ -327,7 +351,12 @@ export default function App() {
 
   useEffect(() => {
     const onPop = () => {
-      setRoute(parsePathname(window.location.pathname, window.location.search));
+      const next = parsePathname(window.location.pathname, window.location.search);
+      setRoute(next);
+      if (next.page === 'search') {
+        const q = new URLSearchParams(window.location.search).get('q') || '';
+        setSearchQuery(q);
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -552,7 +581,7 @@ export default function App() {
       // Upgrade previously-synced Dec 2–11 seed articles whenever local story-matched photos are refined,
       // while preserving any manual admin image uploads (data: URLs or external/custom paths).
       if (
-        /^dec(0[2-9]|1[01])-/.test(art.id) &&
+        /^dec(0[2-9]|1[0-2])-/.test(art.id) &&
         seed &&
         seed.imageUrl &&
         img !== seed.imageUrl &&
@@ -578,7 +607,7 @@ export default function App() {
           d.id.startsWith('nov30p2-') ||
           d.id.startsWith('dprcg-nov30-') ||
           d.id.startsWith('dec01-') ||
-          /^dec(0[2-9]|1[01])-/.test(d.id))
+          /^dec(0[2-9]|1[0-2])-/.test(d.id))
     );
     if (unsyncedFreshSeed.length > 0) {
       return [...normalizedDb, ...unsyncedFreshSeed].sort(
@@ -640,7 +669,7 @@ export default function App() {
     const freshSeedAlerts = DEFAULT_BREAKING_ALERTS.filter(
       (a) =>
         !existingIds.has(a.id) &&
-        (/^brk-dec(0[2-9]|1[01])-/.test(a.id) ||
+        (/^brk-dec(0[2-9]|1[0-2])-/.test(a.id) ||
           a.id.startsWith('brk-dec01-') ||
           a.id.startsWith('brk-dprcg-nov30-') ||
           a.id.startsWith('brk-nov30p2-'))
@@ -665,8 +694,9 @@ export default function App() {
       .slice(0, 6);
   }, [userProfile?.readingHistory, recentArticleIds, allPublicArticles]);
 
-  // Subscribe to privacy consent updates
+  // Subscribe to privacy consent updates & sync Google Consent Mode v2 on load
   useEffect(() => {
+    syncConsentModeV2OnLoad();
     return subscribeConsentPreferences((next) => setConsentPrefs(next));
   }, []);
 
@@ -689,9 +719,8 @@ export default function App() {
 
   // Dynamic per-route SEO, canonical URL, Open Graph, Twitter Card, JSON-LD & page_view tracking
   useEffect(() => {
-    const brand = settings.siteName?.trim() || 'MediaMintNews';
-    const defaultDesc =
-      'छत्तीसगढ़, देश और दुनिया की ताजा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन की विश्वसनीय खबरें।';
+    const brand = settings.siteName?.trim() || SITE_CONFIG.siteName;
+    const defaultDesc = SITE_CONFIG.defaultDescriptionHi;
 
     if (route.page === 'home') {
       applyRouteSeo({
@@ -725,7 +754,7 @@ export default function App() {
         return;
       }
       const cat = art ? categories.find((c) => c.slug === art.category) : null;
-      const rawArtTitle = art ? (art.seoTitle || art.title).trim() : '';
+      const rawArtTitle = art ? formatCleanHeadline(art.seoTitle || art.title) : '';
       const title = art
         ? rawArtTitle.toLowerCase().includes(brand.toLowerCase())
           ? rawArtTitle
@@ -768,10 +797,11 @@ export default function App() {
       }
     } else if (route.page === 'author') {
       const rep =
-        reporters.find((r) => r.id === route.authorId) || null;
+        reporters.find((r) => r.id === route.authorId) ||
+        (route.authorId === 'editorial-desk' ? EDITORIAL_DESK_REPORTER : null);
       const path = `/author/${encodeURIComponent(route.authorId)}`;
       const title = rep
-        ? `${rep.name} (${rep.designation}) | ${brand}`
+        ? `${rep.name} | ${brand}`
         : `लेखक उपलब्ध नहीं (404) | ${brand}`;
       const description = rep
         ? rep.bio || `${brand} के सत्यापित पत्रकार ${rep.name} (${rep.location}) की रिपोर्ट्स पढ़ें।`
@@ -788,22 +818,34 @@ export default function App() {
       trackPageView(path, title);
     } else if (route.page === 'category') {
       const cat = categories.find((c) => c.slug === route.slug) || null;
+      const pageNum = route.pageNum && route.pageNum > 1 ? route.pageNum : 1;
+      const pageSuffix = pageNum > 1 ? ` - पृष्ठ ${pageNum}` : '';
       const title = cat
-        ? `${cat.nameHi}${route.subcategory ? ` - ${route.subcategory}` : ''} | ${brand}`
-        : `${route.slug} | ${brand}`;
+        ? `${cat.nameHi}${route.subcategory ? ` - ${route.subcategory}` : ''}${pageSuffix} | ${brand}`
+        : `${route.slug}${pageSuffix} | ${brand}`;
       const description =
         cat?.description ||
         `${brand} पर ${cat?.nameHi || route.slug} की ताज़ा और विश्वसनीय हिंदी खबरें पढ़ें।`;
-      const path = `/category/${encodeURIComponent(route.slug)}`;
+      const basePath = `/category/${encodeURIComponent(route.slug)}`;
+      const catCount = allPublicArticles.filter((a) => a.category === route.slug).length;
+      const totalCatPages = Math.max(1, Math.ceil(catCount / 12));
+      const canonicalPath = pageNum > 1 ? `${basePath}?page=${pageNum}` : basePath;
+      const prevPath =
+        pageNum > 1 ? (pageNum === 2 ? basePath : `${basePath}?page=${pageNum - 1}`) : null;
+      const nextPath =
+        pageNum < totalCatPages ? `${basePath}?page=${pageNum + 1}` : null;
       applyRouteSeo({
         title,
         description,
-        canonicalPath: path,
+        canonicalPath,
+        preservePageQuery: true,
+        prevPath,
+        nextPath,
         ogType: 'website',
         category: cat,
         settings,
       });
-      trackPageView(path, title);
+      trackPageView(canonicalPath, title);
       trackCategoryView(route.slug, route.subcategory);
     } else if (route.page === 'district') {
       const districtMeta = findDistrictBySlug(route.slug);
@@ -1247,7 +1289,8 @@ export default function App() {
 
   const activeAuthor =
     route.page === 'author'
-      ? reporters.find((r) => r.id === route.authorId) || null
+      ? reporters.find((r) => r.id === route.authorId) ||
+        (route.authorId === 'editorial-desk' ? EDITORIAL_DESK_REPORTER : null)
       : null;
 
   const activeDistrict =
@@ -1266,11 +1309,11 @@ export default function App() {
       ? 'video'
       : '';
 
-  const mobileActiveTab: 'home' | 'video' | 'bookmarks' | 'alerts' | 'profile' =
+  const mobileActiveTab: 'home' | 'video' | 'bookmarks' | 'alerts' | 'search' =
     alertsDrawerOpen
       ? 'alerts'
-      : authModalOpen
-      ? 'profile'
+      : route.page === 'search'
+      ? 'search'
       : route.page === 'video'
       ? 'video'
       : route.page === 'bookmarks'
@@ -1295,8 +1338,6 @@ export default function App() {
         darkMode={darkMode}
         searchQuery={searchQuery}
         unreadAlerts={unreadAlerts}
-        currentUser={currentUser}
-        isAdmin={isAdmin}
         onNavigateHome={() => navigateTo('/', { page: 'home' })}
         onSelectCategory={handleSelectCategory}
         onSelectDistrict={handleOpenDistrict}
@@ -1310,8 +1351,6 @@ export default function App() {
           setAlertsDrawerOpen(true);
           setUnreadAlerts(0);
         }}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onOpenAdmin={handleOpenAdminRoute}
         onOpenCitizen={() => {
           setCitizenMode('citizen_news');
           setCorrectionArticle(null);
@@ -1389,6 +1428,7 @@ export default function App() {
               setCitizenOpen(true);
             }}
             onOpenAdvertise={() => handleOpenInfoPage('advertise')}
+            onOpenInfoPage={handleOpenInfoPage}
             onRequestLogin={() => setAuthModalOpen(true)}
           />
         )}
@@ -1406,7 +1446,10 @@ export default function App() {
             categories={categories}
             language={language}
             onNavigateHome={() => navigateTo('/', { page: 'home' })}
-            onOpenSearch={() => navigateTo('/search', { page: 'search' })}
+            onOpenSearch={(q) => {
+              if (typeof q === 'string') setSearchQuery(q);
+              navigateTo('/search', { page: 'search' });
+            }}
             onSelectCategory={handleSelectCategory}
             onOpenArticle={handleOpenArticle}
           />
@@ -1431,7 +1474,10 @@ export default function App() {
             categories={categories}
             language={language}
             onNavigateHome={() => navigateTo('/', { page: 'home' })}
-            onOpenSearch={() => navigateTo('/search', { page: 'search' })}
+            onOpenSearch={(q) => {
+              if (typeof q === 'string') setSearchQuery(q);
+              navigateTo('/search', { page: 'search' });
+            }}
             onSelectCategory={handleSelectCategory}
             onOpenArticle={handleOpenArticle}
           />
@@ -1447,6 +1493,7 @@ export default function App() {
             subcategory={
               route.page === 'category' ? route.subcategory : undefined
             }
+            initialPage={route.page === 'category' ? route.pageNum || 1 : 1}
             searchQuery={searchQuery}
             articles={allPublicArticles}
             categories={categories}
@@ -1458,6 +1505,21 @@ export default function App() {
             onPlayVideo={(art) => setVideoArticle(art)}
             onSelectCategory={handleSelectCategory}
             onSearchChange={setSearchQuery}
+            onNavigateHome={() => navigateTo('/', { page: 'home' })}
+            onPageChange={(nextPage) => {
+              if (route.page !== 'category') return;
+              const params = new URLSearchParams();
+              if (route.subcategory) params.set('sub', route.subcategory);
+              if (nextPage > 1) params.set('page', String(nextPage));
+              const qs = params.toString();
+              const nextPath = `/category/${encodeURIComponent(route.slug)}${qs ? `?${qs}` : ''}`;
+              navigateTo(nextPath, {
+                page: 'category',
+                slug: route.slug,
+                subcategory: route.subcategory,
+                pageNum: nextPage > 1 ? nextPage : undefined,
+              });
+            }}
             onOpenAdvertise={() => handleOpenInfoPage('advertise')}
           />
         )}
@@ -1484,7 +1546,10 @@ export default function App() {
             categories={categories}
             language={language}
             onNavigateHome={() => navigateTo('/', { page: 'home' })}
-            onOpenSearch={() => navigateTo('/search', { page: 'search' })}
+            onOpenSearch={(q) => {
+              if (typeof q === 'string') setSearchQuery(q);
+              navigateTo('/search', { page: 'search' });
+            }}
             onSelectCategory={handleSelectCategory}
             onOpenArticle={handleOpenArticle}
           />
@@ -1500,6 +1565,7 @@ export default function App() {
               setCorrectionArticle(null);
               setCitizenOpen(true);
             }}
+            onOpenConsentSettings={() => setConsentModalOpen(true)}
           />
         )}
 
@@ -1510,7 +1576,10 @@ export default function App() {
             categories={categories}
             language={language}
             onNavigateHome={() => navigateTo('/', { page: 'home' })}
-            onOpenSearch={() => navigateTo('/search', { page: 'search' })}
+            onOpenSearch={(q) => {
+              if (typeof q === 'string') setSearchQuery(q);
+              navigateTo('/search', { page: 'search' });
+            }}
             onSelectCategory={handleSelectCategory}
             onOpenArticle={handleOpenArticle}
           />
@@ -1522,7 +1591,6 @@ export default function App() {
         onNavigateHome={() => navigateTo('/', { page: 'home' })}
         onSelectCategory={handleSelectCategory}
         onSelectDistrict={handleOpenDistrict}
-        onOpenAdmin={handleOpenAdminRoute}
         onOpenCitizen={() => {
           setCitizenMode('citizen_news');
           setCorrectionArticle(null);
@@ -1553,8 +1621,8 @@ export default function App() {
           else if (tab === 'alerts') {
             setAlertsDrawerOpen(true);
             setUnreadAlerts(0);
-          } else if (tab === 'profile') {
-            setAuthModalOpen(true);
+          } else if (tab === 'search') {
+            navigateTo('/search', { page: 'search' });
           }
         }}
       />

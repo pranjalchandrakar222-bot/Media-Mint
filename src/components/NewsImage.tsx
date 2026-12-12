@@ -9,6 +9,8 @@ interface NewsImageProps {
   priority?: boolean;
   fit?: 'cover' | 'contain';
   focalPoint?: string;
+  width?: number;
+  height?: number;
 }
 
 export function NewsImage({
@@ -19,10 +21,12 @@ export function NewsImage({
   priority = false,
   fit = 'cover',
   focalPoint,
+  width = 1200,
+  height = 675,
 }: NewsImageProps) {
   const [failed, setFailed] = useState(false);
 
-  // CRITICAL FIX: Reset failed state whenever `src` changes so updated/replaced photos always render immediately
+  // Reset failed state whenever `src` changes so updated/replaced photos always render immediately
   useEffect(() => {
     setFailed(false);
   }, [src]);
@@ -59,8 +63,11 @@ export function NewsImage({
       <img
         src={src}
         alt={alt}
+        width={width}
+        height={height}
         referrerPolicy="no-referrer"
         loading={priority ? 'eager' : 'lazy'}
+        fetchPriority={priority ? 'high' : 'auto'}
         decoding="async"
         style={focalPoint && fit === 'cover' ? { objectPosition: focalPoint } : undefined}
         onError={() => setFailed(true)}

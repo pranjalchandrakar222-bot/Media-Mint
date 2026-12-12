@@ -159,6 +159,9 @@ export function AdminNewsEditor({
   const [socialImageUrl, setSocialImageUrl] = useState(
     initialArticle?.socialImageUrl || ''
   );
+  const [imageAlt, setImageAlt] = useState(
+    initialArticle?.imageAlt || ''
+  );
   const [imageCaption, setImageCaption] = useState(
     initialArticle?.imageCaption || ''
   );
@@ -225,6 +228,7 @@ export function AdminNewsEditor({
     initialArticle?.isEditorPick ?? false
   );
   const [isVideo, setIsVideo] = useState(initialArticle?.isVideo ?? false);
+  const [isDemo, setIsDemo] = useState(initialArticle?.isDemo ?? false);
 
   // SEO fields
   const [seoTitle, setSeoTitle] = useState(initialArticle?.seoTitle || '');
@@ -645,6 +649,37 @@ export function AdminNewsEditor({
       return;
     }
 
+    // Strict Google News & AdSense Publish Quality Gate (blocks publishing incomplete/thin posts; drafts remain freely saveable)
+    if (targetStatus === 'published') {
+      const missingPublishItems: string[] = [];
+      if (trimmedTitle.length < 10) {
+        missingPublishItems.push('शीर्षक कम से कम 10 अक्षरों का होना चाहिए');
+      }
+      const effectiveMetaDesc = (seoDescription.trim() || summary.trim()).trim();
+      if (effectiveMetaDesc.length < 30) {
+        missingPublishItems.push('मेटा विवरण / सारांश (कम से कम 30 अक्षर)');
+      }
+      const effectiveAlt = (imageAlt.trim() || imageCaption.trim()).trim();
+      if (imageUrl.trim() && effectiveAlt.length < 5) {
+        missingPublishItems.push('फ़ीचर्ड इमेज का हिंदी Alt टेक्स्ट / कैप्शन');
+      }
+      if (!source.trim()) {
+        missingPublishItems.push('सत्यापित स्रोत (Source)');
+      }
+      if (!authorName.trim()) {
+        missingPublishItems.push('रिपोर्टर / लेखक का नाम (Author)');
+      }
+      if (wordCount < 300) {
+        missingPublishItems.push(`मुख्य समाचार कम से कम 300 शब्दों का होना चाहिए (वर्तमान: ${wordCount} शब्द)`);
+      }
+      if (missingPublishItems.length > 0) {
+        setErrorMsg(
+          `प्रकाशन गुणवत्ता जांच (Publish Quality Gate) अधूरी है — कृपया इन्हें पूरा करें या पहले ड्राफ्ट में सेव करें: ${missingPublishItems.join(' • ')}`
+        );
+        return;
+      }
+    }
+
     const candidateSlug =
       normalizeSlug(slug, 120) ||
       generateArticleSlug(trimmedTitle, category, initialArticle?.id || '');
@@ -745,6 +780,7 @@ export function AdminNewsEditor({
         thumbnailUrl: thumbnailUrl.trim() || undefined,
         socialImageUrl: socialImageUrl.trim() || undefined,
         imageFocalPoint: imageFocalPoint.trim() || undefined,
+        imageAlt: (imageAlt.trim() || imageCaption.trim()).slice(0, 240) || undefined,
         imageCaption: imageCaption.trim() || undefined,
         imageCredit: imageCredit.trim() || undefined,
         videoUrl: videoUrl.trim() || undefined,
@@ -767,6 +803,7 @@ export function AdminNewsEditor({
         isPinned,
         isEditorPick,
         isVideo: isVideo || Boolean(videoUrl.trim()),
+        isDemo: isDemo || undefined,
         views: initialArticle?.views ?? 0,
         verifiedViews: initialArticle?.verifiedViews ?? 0,
         readMinutes,
@@ -1869,9 +1906,17 @@ export function AdminNewsEditor({
             />
             <input
               type="text"
+              value={imageAlt}
+              onChange={(e) => setImageAlt(e.target.value)}
+              placeholder="इमेज Alt टेक्स्ट (SEO व Accessibility के लिए अनिवार्य हिंदी विवरण)"
+              maxLength={240}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
+            />
+            <input
+              type="text"
               value={imageCaption}
               onChange={(e) => setImageCaption(e.target.value)}
-              placeholder="फ़ोटो कैप्शन / Alt Text (SEO व WhatsApp के लिए)"
+              placeholder="फ़ोटो कैप्शन (पाठकों को फ़ोटो के नीचे दिखेगा)"
               className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-[#F8FAFC] dark:bg-[#0F172A] text-[12.5px] dark:text-white"
             />
             <input
@@ -2103,6 +2148,36 @@ export function AdminNewsEditor({
                   <span>{label as string}</span>
                 </label>
               ))}
+            </div>
+
+            {/* Publish Quality Gate Live Indicator */}
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-[11.5px] space-y-1.5">
+              <div className="flex items-center justify-between font-bold">
+                <span className="text-[#0D1B3E] dark:text-white">
+                  प्रकाशन गुणवत्ता जांच (Publish Gate)
+                </span>
+                <span
+                  className={
+                    wordCount >= 300
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }
+                >
+                  {wordCount} / 300+ शब्द
+                </span>
+              </div>
+              <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                प्रकाशित करने हेतु: शीर्षक, मेटा विवरण, इमेज Alt, स्रोत, लेखक व 300+ शब्द अनिवार्य हैं (ड्राफ्ट कभी भी सेव हो सकता है)।
+              </p>
+              <label className="flex items-center gap-2 pt-1 cursor-pointer text-slate-700 dark:text-slate-200 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={isDemo}
+                  onChange={(e) => setIsDemo(e.target.checked)}
+                  className="accent-[#D90429] w-4 h-4"
+                />
+                <span>डेमो / टेस्ट लेख (Sitemap व RSS से बाहर रखें)</span>
+              </label>
             </div>
 
             <input

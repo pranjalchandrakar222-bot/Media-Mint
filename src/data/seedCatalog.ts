@@ -24,6 +24,7 @@ import { LATEST_DEC01_NEWS } from './latestDec01News';
 import { LATEST_DEC02_NEWS } from './latestDec02News';
 import { LATEST_DEC02_11_NEWS } from './dec02_11';
 import { LATEST_DEC11_SPECIAL_NEWS } from './dec11_special';
+import { LATEST_DEC12_EPAPER_NEWS } from './dec12_epaper';
 import { CG_ALL_33_DISTRICTS, CG_DISTRICTS_ARTICLES } from './cgDistrictsNews';
 
 export { PORTAL_IMAGES, CG_ALL_33_DISTRICTS };
@@ -244,6 +245,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 ];
 
 export const DEFAULT_ARTICLES: Article[] = [
+  ...LATEST_DEC12_EPAPER_NEWS,
   ...LATEST_DEC11_SPECIAL_NEWS,
   ...LATEST_DEC02_11_NEWS,
   ...LATEST_DEC02_NEWS,
@@ -264,6 +266,72 @@ export const DEFAULT_ARTICLES: Article[] = [
 ].sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
 export const DEFAULT_BREAKING_ALERTS: BreakingAlert[] = [
+  {
+    id: 'brk-dec12-msm-nani-murder-solved',
+    headline: 'महासमुंद बड़ी खबर: 15 महीने पुराने अंधे कत्ल का खुलासा — जादू-टोने के शक में नाती ने ही की थी नानी की हत्या, आरोपी गिरफ्तार',
+    summary: '100 से अधिक लोगों से पूछताछ व 10 संदिग्धों के सीडीआर विश्लेषण से पुलिस पहुंची आरोपी तक।',
+    category: 'apradh',
+    location: 'महासमुंद / आरंग',
+    articleId: 'dec12-msm-nani-murder-superstition-solved',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-12T06:30:00.000Z',
+  },
+  {
+    id: 'brk-dec12-sonakhan-cm-museum-26cr',
+    headline: 'सोनाखान को ₹26.87 करोड़ की सौगात: सीएम विष्णु देव साय ने शहीद वीर नारायण सिंह संग्रहालय व स्मृति भवन का किया लोकार्पण, ग्रामीण बस को दिखाई हरी झंडी',
+    summary: '250 विकास कार्यों का लोकार्पण-भूमिपूजन व 100 जनजातीय नायकों की भव्य प्रदर्शनी का शुभारंभ।',
+    category: 'dpr-news',
+    location: 'सोनाखान / बलौदाबाजार',
+    articleId: 'dec12-sonakhan-cm-sai-museum-26-crore-projects',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-12T06:28:00.000Z',
+  },
+  {
+    id: 'brk-dec12-pithora-45-workers-rescued',
+    headline: 'पिथौरा अवैध पलायन कार्रवाई: यूपी के ईंट भट्ठे ले जाए जा रहे 45 मजदूर रायपुर रेलवे स्टेशन से सकुशल लौटाए गए, ठेकेदार पर BNS में केस दर्ज',
+    summary: 'बचाए गए मजदूरों में महिलाएं व नाबालिग शामिल; कलेक्टर विनय कुमार लंगेह ने दिए सख्त निगरानी के निर्देश।',
+    category: 'chhattisgarh',
+    location: 'पिथौरा / महासमुंद',
+    articleId: 'dec12-msm-45-migrant-workers-rescued-station',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-12T06:20:00.000Z',
+  },
+  {
+    id: 'brk-dec12-msm-illegal-paddy-raid',
+    headline: 'महासमुंद में अवैध धान पर ताबड़तोड़ छापे: तीन दिन में 1,246 क्विंटल धान जब्त, राइस मिल में 30,415 कट्टा शासकीय धान की कमी मिली',
+    summary: 'कलेक्टर लंगेह ने ओडिशा सीमा के धान खरीदी केंद्रों का किया औचक निरीक्षण, अब तक 13,125 क्विंटल धान जब्त।',
+    category: 'krishi',
+    location: 'महासमुंद / सरायपाली',
+    articleId: 'dec12-msm-illegal-paddy-1246-quintals-rice-mill-raid',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-12T06:08:00.000Z',
+  },
+  {
+    id: 'brk-dec12-msm-atm-fraud-prayagraj',
+    headline: 'महासमुंद पुलिस की बड़ी सफलता: एटीएम कार्ड बदलकर ₹25 हजार ठगने वाला अंतरराज्यीय आरोपी प्रयागराज से गिरफ्तार, 17 ATM कार्ड व कार जब्त',
+    summary: 'बस स्टैंड पीएनबी एटीएम में मदद के बहाने पिन देखकर बदला था कार्ड; अन्य वारदातों पर पूछताछ जारी।',
+    category: 'apradh',
+    location: 'महासमुंद / प्रयागराज',
+    articleId: 'dec12-msm-atm-fraud-prayagraj-arrest',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-12T06:00:00.000Z',
+  },
+  {
+    id: 'brk-dec12-arang-water-crisis',
+    headline: 'आरंग में दिसंबर में ही गहराया जल संकट: 15 दिनों से नलों में पानी नहीं, टैंकरों के भरोसे नगरवासी; जलकर माफी की उठी जोरदार मांग',
+    summary: 'महानदी इंटेक वेल की तीन में से दो मोटरें बंद, कई सरकारी बोरवेल खराब।',
+    category: 'chhattisgarh',
+    location: 'आरंग / रायपुर',
+    articleId: 'dec12-arang-december-severe-water-crisis-15-days-dry-taps',
+    priority: 1,
+    active: true,
+    timestamp: '2026-12-12T05:52:00.000Z',
+  },
   {
     id: 'brk-dec11-delimitation-5-divisions',
     headline: 'छत्तीसगढ़ परिसीमन विशेष: 50% सीट विस्तार से लोकसभा 11 से 17 और विधानसभा 90 से 135 होने का गणित — रायपुर, दुर्ग, बिलासपुर, सरगुजा व बस्तर संभाग का पूरा विश्लेषण',

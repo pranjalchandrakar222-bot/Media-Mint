@@ -48,10 +48,10 @@ service cloud.firestore {
           'id', 'slug', 'title', 'subheadline', 'summary', 'content', 'category',
           'subcategory', 'district', 'department', 'location', 'authorName',
           'authorId', 'source', 'sourceUrl', 'contentType', 'eventDate',
-          'imageUrl', 'thumbnailUrl', 'imageCaption', 'imageCredit', 'imageFocalPoint',
+          'imageUrl', 'thumbnailUrl', 'imageAlt', 'imageCaption', 'imageCredit', 'imageFocalPoint',
           'socialImageUrl', 'videoUrl', 'videoDuration',
           'tags', 'references', 'status', 'isFeatured', 'isBreaking', 'isTrending',
-          'isPinned', 'isEditorPick', 'isVideo', 'factCheckVerdict', 'views',
+          'isPinned', 'isEditorPick', 'isVideo', 'isDemo', 'factCheckVerdict', 'views',
           'verifiedViews', 'readMinutes', 'seoTitle', 'seoDescription',
           'focusKeyword', 'correctionNote', 'correctionHistory', 'revisionHistory',
           'publishedAt', 'scheduledFor', 'createdAt', 'updatedAt'
@@ -76,6 +76,7 @@ service cloud.firestore {
         && (!('eventDate' in data) || (data.eventDate is string && data.eventDate.size() <= 32))
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500000))
         && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 160000))
+        && (!('imageAlt' in data) || (data.imageAlt is string && data.imageAlt.size() <= 240))
         && (!('imageCaption' in data) || (data.imageCaption is string && data.imageCaption.size() <= 280))
         && (!('imageCredit' in data) || (data.imageCredit is string && data.imageCredit.size() <= 120))
         && (!('imageFocalPoint' in data) || (data.imageFocalPoint is string && data.imageFocalPoint.size() <= 40))
@@ -101,6 +102,7 @@ service cloud.firestore {
         && (!('isPinned' in data) || data.isPinned is bool)
         && (!('isEditorPick' in data) || data.isEditorPick is bool)
         && (!('isVideo' in data) || data.isVideo is bool)
+        && (!('isDemo' in data) || data.isDemo is bool)
         && (!('content' in data) || (data.content is list && data.content.size() <= 60 && (data.content.size() == 0 || data.content[0] is string)))
         && (!('tags' in data) || (data.tags is list && data.tags.size() <= 12 && (data.tags.size() == 0 || data.tags[0] is string)))
         && (!('references' in data) || (data.references is list && data.references.size() <= 10 && (data.references.size() == 0 || data.references[0] is string)));
