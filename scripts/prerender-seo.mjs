@@ -22,18 +22,171 @@ const SITE_NAME = 'MediaMintNews';
 const TARGET_MAX_OG_BYTES = 195_000; // Strict <= 195 KB ceiling for fast WhatsApp Web / Desktop Chrome preview loading
 
 const TRUST_PAGES = [
-  { slug: 'about', title: 'हमारे बारे में (About Us)', desc: 'MediaMintNews महासमुंद, छत्तीसगढ़ से संचालित स्वतंत्र हिंदी डिजिटल न्यूज़ पोर्टल, संपादकीय टीम और मिशन की जानकारी।' },
-  { slug: 'contact', title: 'संपर्क करें (Contact Us)', desc: 'MediaMintNews संपादकीय डेस्क, शिकायत अधिकारी (IT Rules 2021) और समाचार सुझाव के लिए आधिकारिक संपर्क विवरण।' },
-  { slug: 'privacy-policy', title: 'गोपनीयता नीति (Privacy Policy)', desc: 'MediaMintNews की गोपनीयता नीति, Google AdSense, DoubleClick DART कुकीज़ और पाठक डेटा सुरक्षा विवरण।' },
-  { slug: 'terms-and-conditions', title: 'नियम एवं शर्तें (Terms & Conditions)', desc: 'MediaMintNews वेबसाइट के उपयोग की शर्तें, पाठक आचार संहिता और कॉपीराइट नीति।' },
-  { slug: 'terms', title: 'नियम एवं शर्तें (Terms & Conditions)', desc: 'MediaMintNews वेबसाइट के उपयोग की शर्तें और कॉपीराइट नीति।' },
-  { slug: 'disclaimer', title: 'अस्वीकरण (Disclaimer)', desc: 'MediaMintNews पर प्रकाशित समाचार, राशिफल, बाहरी लिंक और कॉपीराइट फेयर-यूज़ हेतु अस्वीकरण।' },
-  { slug: 'editorial-policy', title: 'संपादकीय एवं तथ्य-जांच नीति (Editorial & Fact-Check Policy)', desc: 'MediaMintNews के स्वतंत्र, निष्पक्ष और बहु-स्तरीय तथ्य-आधारित पत्रकारिता सिद्धांत।' },
-  { slug: 'fact-check-policy', title: 'फैक्ट-चेक नीति (Fact-Checking Policy)', desc: 'MediaMintNews की बहु-स्तरीय तथ्य-जांच प्रक्रिया, प्राथमिक स्रोत सत्यापन और रेटिंग मानक।' },
-  { slug: 'corrections-policy', title: 'सुधार नीति (Corrections Policy)', desc: 'MediaMintNews पर प्रकाशित समाचारों में तथ्यात्मक त्रुटियों के त्वरित सुधार की प्रक्रिया।' },
-  { slug: 'ownership-publisher', title: 'स्वामित्व एवं प्रकाशक जानकारी (Ownership & Publisher Information)', desc: 'MediaMintNews के प्रकाशक, संपादकीय नेतृत्व, राजस्व पारदर्शिता और संपर्क विवरण।' },
-  { slug: 'grievance', title: 'शिकायत निवारण (Grievance Redressal)', desc: 'MediaMintNews पर सामग्री संबंधी शिकायत निवारण हेतु आधिकारिक संपर्क विवरण।' },
-  { slug: 'advertise', title: 'विज्ञापन दें (Advertise With Us)', desc: 'MediaMintNews पर विज्ञापन और ब्रांड साझेदारी के विकल्प।' },
+  {
+    slug: 'about',
+    title: 'हमारे बारे में (About Us)',
+    desc: 'MediaMintNews महासमुंद, छत्तीसगढ़ से संचालित स्वतंत्र हिंदी डिजिटल न्यूज़ पोर्टल, संपादकीय टीम और मिशन की जानकारी।',
+    sections: [
+      {
+        h: 'हमारा मिशन एवं परिचय (About MediaMintNews)',
+        p: 'MediaMintNews (https://mediamintnews.com/) महासमुंद, छत्तीसगढ़ से संचालित एक स्वतंत्र, निष्पक्ष और पाठक-केंद्रित हिंदी डिजिटल समाचार पोर्टल है। हम छत्तीसगढ़ के सभी 33 जिलों की जमीनी खबरों के साथ-साथ राष्ट्रीय, अंतर्राष्ट्रीय, राजनीति, व्यापार, खेल, शिक्षा, रोजगार, स्वास्थ्य और तकनीक से जुड़ी विश्वसनीय खबरें प्रस्तुत करते हैं।',
+      },
+      {
+        h: 'संपादकीय मूल्य (Editorial Integrity)',
+        p: 'प्रत्येक समाचार को प्रकाशन से पूर्व प्राथमिक स्रोतों, आधिकारिक अधिसूचनाओं और क्षेत्रीय संवाददाताओं के माध्यम से सत्यापित किया जाता है। संस्थापक एवं प्रधान संपादक: प्रांजल चंद्राकर। संपादकीय कार्यालय: महासमुंद, छत्तीसगढ़, भारत। आधिकारिक संपर्क: contact@mediamintnews.com।',
+      },
+    ],
+  },
+  {
+    slug: 'contact',
+    title: 'संपर्क करें (Contact Us)',
+    desc: 'MediaMintNews संपादकीय डेस्क, शिकायत अधिकारी (IT Rules 2021) और समाचार सुझाव के लिए आधिकारिक संपर्क विवरण।',
+    sections: [
+      {
+        h: 'आधिकारिक संपर्क विवरण (Editorial & Business Desk)',
+        p: 'समाचार सुझाव, प्रेस विज्ञप्ति, पाठक प्रतिक्रिया, तथ्यात्मक सुधार या विज्ञापन पूछताछ के लिए आप संपर्क फ़ॉर्म या आधिकारिक ईमेल contact@mediamintnews.com पर सीधे संपर्क कर सकते हैं। संपादकीय कार्यालय: महासमुंद, छत्तीसगढ़, भारत।',
+      },
+      {
+        h: 'शिकायत निवारण अधिकारी (Grievance Officer — Indian IT Rules, 2021)',
+        p: 'सूचना प्रौद्योगिकी (मध्यवर्ती दिशानिर्देश और डिजिटल मीडिया आचार संहिता) नियम, 2021 के अंतर्गत शिकायत निवारण अधिकारी: प्रांजल चंद्राकर (Chief Editor & Grievance Redressal Officer), ईमेल: contact@mediamintnews.com। सभी लिखित शिकायतों की पावती 24 घंटे में और निस्तारण 15 दिनों के भीतर किया जाता है।',
+      },
+    ],
+  },
+  {
+    slug: 'privacy-policy',
+    title: 'गोपनीयता नीति (Privacy Policy)',
+    desc: 'MediaMintNews की गोपनीयता नीति, Firebase डेटा सुरक्षा, Google Consent Mode v2, भारत DPDP Act 2023 अधिकार और विज्ञापन कुकी विवरण।',
+    sections: [
+      {
+        h: 'हम कौन-सा डेटा एकत्र करते हैं (Firebase Auth, Firestore & Local Storage)',
+        p: 'सामान्य समाचार पठन के लिए लॉगिन अनिवार्य नहीं है। थीम, फ़ॉन्ट आकार और स्थानीय बुकमार्क ब्राउज़र के localStorage में सहेजे जाते हैं। संपर्क फ़ॉर्म, न्यूज़लेटर, टिप्पणी और नागरिक रिपोर्ट का डेटा Google Firebase Cloud Firestore में सुरक्षित रूप से संग्रहीत किया जाता है और कभी किसी अनधिकृत तीसरे पक्ष को नहीं बेचा जाता।',
+      },
+      {
+        h: 'Google Consent Mode v2, संभावित Google AdSense विज्ञापन एवं DPDP Act 2023',
+        p: 'यह पोर्टल डिफ़ॉल्ट रूप से Google Consent Mode v2 (ad_storage, ad_user_data, ad_personalization, analytics_storage = denied) का पालन करता है। आधिकारिक स्वीकृति के बाद ही Google AdSense विज्ञापन सक्रिय किए जा सकते हैं। भारत के Digital Personal Data Protection Act, 2023 के तहत पाठक contact@mediamintnews.com पर डेटा एक्सेस, सुधार या विलोपन का अनुरोध कर सकते हैं।',
+      },
+    ],
+  },
+  {
+    slug: 'terms-and-conditions',
+    title: 'नियम एवं शर्तें (Terms & Conditions)',
+    desc: 'MediaMintNews वेबसाइट के उपयोग की शर्तें, पाठक आचार संहिता, बौद्धिक संपदा और कॉपीराइट नीति।',
+    sections: [
+      {
+        h: 'बौद्धिक संपदा एवं कॉपीराइट (Intellectual Property)',
+        p: 'MediaMintNews (https://mediamintnews.com/) पर प्रकाशित सभी मौलिक समाचार रिपोर्ट्स, शीर्षक, विश्लेषण, ग्राफ़िक्स और संपादकीय सामग्री पोर्टल की बौद्धिक संपदा है। बिना पूर्व लिखित अनुमति व्यावसायिक पुनर्प्रकाशन या ऑटोमेटेड स्क्रैपिंग प्रतिबंधित है।',
+      },
+      {
+        h: 'पाठक आचार संहिता एवं न्यायक्षेत्र (User Conduct & Jurisdiction)',
+        p: 'टिप्पणियों, संपर्क फ़ॉर्म और नागरिक रिपोर्ट में भारतीय कानूनों व शालीनता का पालन अनिवार्य है। मानहानिकारक, भ्रामक या स्पैम सामग्री को हटाया जा सकता है। सभी कानूनी विवादों का न्यायक्षेत्र महासमुंद, छत्तीसगढ़ (भारत) होगा।',
+      },
+    ],
+  },
+  {
+    slug: 'disclaimer',
+    title: 'अस्वीकरण (Disclaimer)',
+    desc: 'MediaMintNews पर प्रकाशित समाचार, दैनिक राशिफल, बाहरी लिंक और कॉपीराइट फेयर-यूज़ हेतु अस्वीकरण।',
+    sections: [
+      {
+        h: 'समाचार सटीकता एवं पेशेवर सलाह (Accuracy & Professional Advice)',
+        p: 'MediaMintNews पर सभी समाचार जनहित में सद्भावनापूर्वक सत्यापित स्रोतों के आधार पर प्रकाशित किए जाते हैं। स्वास्थ्य, चिकित्सा, निवेश, कानूनी या सरकारी भर्ती परीक्षा संबंधी लेख केवल सामान्य जानकारी हेतु हैं; महत्वपूर्ण निर्णय से पूर्व आधिकारिक वेबसाइट या विशेषज्ञ से पुष्टि करें।',
+      },
+      {
+        h: 'दैनिक राशिफल, बाहरी लिंक एवं कॉपीराइट सूचना',
+        p: 'दैनिक राशिफल केवल पारंपरिक सांस्कृतिक जानकारी और मनोरंजन हेतु है। बाहरी वेबसाइटों की सामग्री पर हमारा नियंत्रण नहीं है। किसी भी कॉपीराइट आपत्ति हेतु प्रमाण सहित contact@mediamintnews.com पर सूचित करें — सत्यापन के बाद 24 घंटे में सुधार या निष्कासन किया जाएगा।',
+      },
+    ],
+  },
+  {
+    slug: 'editorial-policy',
+    title: 'संपादकीय एवं तथ्य-जांच नीति (Editorial & Fact-Check Policy)',
+    desc: 'MediaMintNews के स्वतंत्र, निष्पक्ष, बहु-स्तरीय तथ्य-आधारित पत्रकारिता और DPR/PIB स्रोत पारदर्शिता सिद्धांत।',
+    sections: [
+      {
+        h: 'बहु-स्तरीय तथ्य-जांच एवं संपादकीय स्वतंत्रता',
+        p: 'MediaMintNews Google News मानकों और E-E-A-T सिद्धांतों का पालन करता है। सरकारी योजनाओं, प्रशासनिक आदेशों और क्षेत्रीय घटनाओं की पुष्टि प्राथमिक स्रोतों से की जाती है। समाचार चयन विज्ञापनदाताओं के प्रभाव से पूरी तरह स्वतंत्र है।',
+      },
+      {
+        h: 'DPR / PIB विज्ञप्ति बनाम स्वतंत्र रिपोर्टिंग एवं मानव संपादकीय समीक्षा',
+        p: 'छत्तीसगढ़ जनसंपर्क (DPR) और PIB की आधिकारिक प्रेस विज्ञप्तियों पर आधारित खबरों को स्पष्ट बैज और स्रोत लिंक के साथ चिह्नित किया जाता है। किसी भी AI-सहायता प्राप्त ड्राफ्ट की प्रकाशन से पूर्व मानव संपादक द्वारा पूर्ण तथ्य-जांच अनिवार्य है।',
+      },
+    ],
+  },
+  {
+    slug: 'fact-check-policy',
+    title: 'फैक्ट-चेक नीति (Fact-Checking Policy)',
+    desc: 'MediaMintNews की बहु-स्तरीय तथ्य-जांच प्रक्रिया, प्राथमिक स्रोत सत्यापन और निष्कर्ष मानक।',
+    sections: [
+      {
+        h: 'दावों का चयन एवं प्राथमिक स्रोत सत्यापन',
+        p: 'जनहित को प्रभावित करने वाले सरकारी योजनाओं, चुनाव, स्वास्थ्य, शिक्षा, रोजगार और छत्तीसगढ़ के वायरल दावों की जांच आधिकारिक अधिसूचना, सार्वजनिक अभिलेख और संबंधित अधिकारियों के बयानों से की जाती है।',
+      },
+      {
+        h: 'स्पष्ट निष्कर्ष (Verdict) एवं सुधार पारदर्शिता',
+        p: 'प्रत्येक फैक्ट-चेक रिपोर्ट में मूल दावा, प्रमाण, स्रोत लिंक और स्पष्ट निष्कर्ष (सत्य / भ्रामक / असत्य / आंशिक सत्य) प्रकाशित किया जाता है। संदिग्ध वायरल संदेश जांच हेतु contact@mediamintnews.com पर भेजें।',
+      },
+    ],
+  },
+  {
+    slug: 'corrections-policy',
+    title: 'सुधार नीति (Corrections Policy)',
+    desc: 'MediaMintNews पर प्रकाशित समाचारों में तथ्यात्मक त्रुटियों के त्वरित और पारदर्शी सुधार की प्रक्रिया।',
+    sections: [
+      {
+        h: 'तथ्यात्मक त्रुटि सुधार की प्रक्रिया',
+        p: 'MediaMintNews समाचारों की सटीकता को सर्वोच्च प्राथमिकता देता है। यदि किसी प्रकाशित समाचार में नाम, तिथि, आंकड़े या तथ्य संबंधी त्रुटि पाई जाती है, तो पाठक लेख के नीचे “त्रुटि सुधार / रिपोर्ट करें” या contact@mediamintnews.com पर सूचित कर सकते हैं।',
+      },
+      {
+        h: 'पारदर्शी सुधार नोट एवं अद्यतन समय',
+        p: 'सत्यापन के बाद संपादकीय डेस्क लेख को शीघ्र संशोधित करती है और प्रमुख तथ्यात्मक बदलावों में स्पष्ट सुधार नोट (Correction Note) एवं अद्यतन समय (IST) दर्ज किया जाता है।',
+      },
+    ],
+  },
+  {
+    slug: 'ownership-publisher',
+    title: 'स्वामित्व एवं प्रकाशक जानकारी (Ownership & Publisher Information)',
+    desc: 'MediaMintNews के प्रकाशक, संपादकीय नेतृत्व, राजस्व पारदर्शिता और संपर्क विवरण।',
+    sections: [
+      {
+        h: 'प्रकाशक एवं संपादकीय नेतृत्व (Publisher Details)',
+        p: 'प्रकाशन का नाम: MediaMintNews (https://mediamintnews.com/)। प्रकाशन प्रकार: स्वतंत्र डिजिटल हिंदी समाचार पोर्टल। संस्थापक एवं प्रधान संपादक: प्रांजल चंद्राकर। संपादकीय कार्यालय: महासमुंद, छत्तीसगढ़, भारत। आधिकारिक ईमेल: contact@mediamintnews.com।',
+      },
+      {
+        h: 'स्वामित्व एवं संपादकीय स्वतंत्रता',
+        p: 'MediaMintNews किसी राजनीतिक दल या बाहरी कॉर्पोरेट समूह के नियंत्रण से स्वतंत्र है। संपादकीय निर्णय पूर्णतः जनहित और पत्रकारिता मानकों पर आधारित होते हैं।',
+      },
+    ],
+  },
+  {
+    slug: 'grievance',
+    title: 'शिकायत निवारण (Grievance Redressal)',
+    desc: 'MediaMintNews पर Indian IT Rules 2021 के अंतर्गत सामग्री संबंधी शिकायत निवारण हेतु आधिकारिक संपर्क विवरण।',
+    sections: [
+      {
+        h: 'शिकायत निवारण अधिकारी (IT Rules, 2021)',
+        p: 'सूचना प्रौद्योगिकी (मध्यवर्ती दिशानिर्देश और डिजिटल मीडिया आचार संहिता) नियम, 2021 के तहत सामग्री संबंधी आपत्ति हेतु शिकायत अधिकारी: प्रांजल चंद्राकर, ईमेल: contact@mediamintnews.com, पता: महासमुंद, छत्तीसगढ़, भारत।',
+      },
+      {
+        h: 'समय-सीमा (Acknowledgement & Resolution Timeline)',
+        p: 'कृपया अपनी शिकायत में संबंधित समाचार का पूरा URL, आपत्ति का स्पष्ट विवरण और संपर्क जानकारी शामिल करें। प्रत्येक शिकायत की पावती 24 घंटे के भीतर और निस्तारण 15 दिनों के भीतर किया जाता है।',
+      },
+    ],
+  },
+  {
+    slug: 'advertise',
+    title: 'विज्ञापन दें (Advertise With Us)',
+    desc: 'MediaMintNews पर विज्ञापन और ब्रांड साझेदारी के विकल्प एवं आधिकारिक संपर्क विवरण।',
+    sections: [
+      {
+        h: 'छत्तीसगढ़ एवं राष्ट्रीय हिंदी पाठकों तक पहुँच',
+        p: 'MediaMintNews छत्तीसगढ़ के 33 जिलों और राष्ट्रीय हिंदी पाठकों तक सीधे पहुँच प्रदान करता है। होमपेज बैनर, इन-आर्टिकल और साइडबार डिस्प्ले विज्ञापन हेतु पारदर्शी साझेदारी विकल्प उपलब्ध हैं।',
+      },
+      {
+        h: 'विज्ञापन पूछताछ एवं संपादकीय अलगाव',
+        p: 'सभी विज्ञापन स्लॉट स्पष्ट रूप से “विज्ञापन · Advertisement” लेबल के साथ समाचार सामग्री से अलग प्रदर्शित किए जाते हैं। पूछताछ हेतु contact@mediamintnews.com पर संपर्क करें।',
+      },
+    ],
+  },
 ];
 
 function escapeHtml(str) {
@@ -921,11 +1074,17 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     fs.writeFileSync(path.join(distDir, 'rashifal.html'), rashifalHtml, 'utf8');
   }
 
-  // 4. Pre-render public institutional / trust pages at dist/{slug}.html with visible semantic HTML
+  // 4. Pre-render public institutional / trust pages at dist/{slug}.html with complete visible semantic HTML
   for (const tp of TRUST_PAGES) {
     const canonicalUrl = `${CANONICAL_ORIGIN}/${tp.slug}`;
     const title = `${tp.title} | ${SITE_NAME}`;
-    const trustBodyHtml = `<main style="max-width:820px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;"><header><a href="/">MediaMintNews</a></header><h1>${escapeHtml(tp.title)}</h1><p>${escapeHtml(tp.desc)}</p><p>MediaMintNews — स्वतंत्र, निष्पक्ष और तथ्य-आधारित हिंदी डिजिटल न्यूज़ पोर्टल (छत्तीसगढ़ एवं भारत)।</p><nav><a href="/about">About Us</a> · <a href="/contact">Contact Us</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/terms">Terms</a> · <a href="/disclaimer">Disclaimer</a> · <a href="/editorial-policy">Editorial Policy</a> · <a href="/fact-check-policy">Fact-Check Policy</a> · <a href="/corrections-policy">Corrections Policy</a> · <a href="/ownership-publisher">Ownership &amp; Publisher</a></nav></main>`;
+    const sectionBlocks = (tp.sections || [])
+      .map(
+        (sec) =>
+          `<section><h2>${escapeHtml(sec.h)}</h2><p>${escapeHtml(sec.p)}</p></section>`
+      )
+      .join('');
+    const trustBodyHtml = `<main style="max-width:860px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;line-height:1.75;"><nav aria-label="Breadcrumb"><a href="/">होम</a> &rsaquo; <span>${escapeHtml(tp.title)}</span></nav><article><h1>${escapeHtml(tp.title)}</h1><p>${escapeHtml(tp.desc)}</p>${sectionBlocks}</article><footer style="margin-top:28px;font-size:13px;"><a href="/about">About Us</a> · <a href="/contact">Contact Us</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/terms-and-conditions">Terms &amp; Conditions</a> · <a href="/disclaimer">Disclaimer</a> · <a href="/editorial-policy">Editorial Policy</a> · <a href="/fact-check-policy">Fact-Check Policy</a> · <a href="/corrections-policy">Corrections Policy</a> · <a href="/ownership-publisher">Ownership &amp; Publisher</a> · <a href="/grievance">Grievance</a></footer></main>`;
     const html = buildRouteHtml(baseHtml, {
       title,
       description: tp.desc,
@@ -1067,7 +1226,47 @@ export async function prerenderSeo(distDir, rootDir = process.cwd()) {
     fs.writeFileSync(path.join(distDir, '404.html'), notFoundHtml, 'utf8');
   }
 
-  // Note: dist/index.html is intentionally NEVER modified or overwritten — it remains the pristine Vite React SPA HTML!
+  // 5b. Inject semantic crawlable homepage HTML into dist/index.html inside #root (React createRoot replaces it cleanly on mount without hydration conflicts)
+  {
+    const topHomepageArticles = publishedArticles.slice(0, 15);
+    const homeArticleLinks = topHomepageArticles
+      .map((art) => {
+        const s = getCanonicalArticleSlug(art);
+        const headline = cleanSeoHeadline(art.title) || art.title;
+        const summary = truncateAtWord(art.summary || art.subheadline || '', 140);
+        return `<li><article><h3><a href="/news/${escapeHtml(encodeURIComponent(s))}">${escapeHtml(headline)}</a></h3>${summary ? `<p>${escapeHtml(summary)}</p>` : ''}</article></li>`;
+      })
+      .join('');
+    const homeCategoryLinks = categories
+      .slice(0, 14)
+      .map(
+        (cat) =>
+          `<a href="/category/${escapeHtml(encodeURIComponent(cat.slug))}">${escapeHtml(cat.nameHi || cat.slug)}</a>`
+      )
+      .join(' · ');
+    const homeDistrictLinks = districts
+      .slice(0, 12)
+      .map(
+        (dist) =>
+          `<a href="/district/${escapeHtml(encodeURIComponent(dist.slug))}">${escapeHtml(dist.nameHi)}</a>`
+      )
+      .join(' · ');
+
+    const homepageBodyHtml = [
+      `<main style="max-width:960px;margin:0 auto;padding:24px;font-family:sans-serif;color:#0D1B3E;line-height:1.65;">`,
+      `<header><h1>MediaMintNews — छत्तीसगढ़, देश और दुनिया की ताज़ा हिंदी खबरें</h1><p>महासमुंद, छत्तीसगढ़ से संचालित स्वतंत्र एवं निष्पक्ष हिंदी डिजिटल न्यूज़ पोर्टल।</p><nav aria-label="प्रमुख श्रेणियाँ">${homeCategoryLinks}</nav></header>`,
+      `<section aria-label="ताज़ा प्रमुख खबरें"><h2>ताज़ा प्रमुख समाचार</h2><ul>${homeArticleLinks}</ul></section>`,
+      `<section aria-label="छत्तीसगढ़ जिले"><h2>छत्तीसगढ़ जिला समाचार</h2><p>${homeDistrictLinks}</p></section>`,
+      `<footer style="margin-top:28px;font-size:13px;"><a href="/about">About Us</a> · <a href="/contact">Contact Us</a> · <a href="/privacy-policy">Privacy Policy</a> · <a href="/terms-and-conditions">Terms &amp; Conditions</a> · <a href="/disclaimer">Disclaimer</a> · <a href="/editorial-policy">Editorial Policy</a> · <a href="/fact-check-policy">Fact-Check Policy</a> · <a href="/corrections-policy">Corrections Policy</a> · <a href="/ownership-publisher">Ownership &amp; Publisher</a> · <a href="/sitemap.xml">Sitemap</a> · <a href="/feed.xml">RSS Feed</a></footer>`,
+      `</main>`,
+    ].join('');
+
+    const homepageHtml = baseHtml.replace(
+      /<div id="root"><\/div>/i,
+      `<div id="root">${homepageBodyHtml}</div>`
+    );
+    fs.writeFileSync(indexHtmlPath, homepageHtml, 'utf8');
+  }
 
   // 6. Generate valid XML sitemap & Google News sitemap into both public/ and dist/
   const sitemapRes = await generateSitemap({

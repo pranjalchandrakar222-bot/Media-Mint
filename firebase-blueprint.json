@@ -286,6 +286,23 @@
         "timestamp": { "type": "string", "format": "date-time", "maxLength": 40 }
       },
       "required": ["id", "articleId", "articleSlug", "category", "dateKey", "sessionHash", "eventType", "timestamp"]
+    },
+    "ContactSubmission": {
+      "title": "Public Contact Form Submission",
+      "description": "Verified reader contact form message persisted to Cloud Firestore (public create-only, admin-only read and status management).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "status": { "type": "string", "enum": ["new", "read", "resolved", "spam"] },
+        "sourcePage": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+      },
+      "required": ["id", "name", "email", "subject", "message", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -344,6 +361,10 @@
     "/articleViewEvents/{eventId}": {
       "schema": { "$ref": "#/entities/ArticleViewEvent" },
       "description": "Immutable create-only deduplicated non-PII article page view events (admin-only read)"
+    },
+    "/contactSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ContactSubmission" },
+      "description": "Public contact form messages (public create-only with strict schema validation, admin-only read/update/delete)"
     }
   }
 }

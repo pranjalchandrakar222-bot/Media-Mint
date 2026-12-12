@@ -14,9 +14,11 @@ function readDist(relPath) {
   return fs.readFileSync(path.join(DIST, relPath), 'utf8');
 }
 
-test('dist/index.html is a clean React SPA entry with canonical URL and zero plain-text SEO dump', () => {
+test('dist/index.html contains crawlable semantic homepage HTML, canonical URL, and verified SEO metadata', () => {
   const html = readDist('index.html');
-  assert.match(html, /<div id="root"><\/div>/, 'index.html must contain clean empty #root mount');
+  assert.match(html, /<div id="root"><main[\s\S]*<h1>[\s\S]*MediaMintNews[\s\S]*<\/h1>/, 'index.html must contain crawlable semantic homepage HTML inside #root');
+  assert.match(html, /href="\/news\//, 'Homepage prerendered HTML must link to real /news/<slug> articles');
+  assert.match(html, /href="\/category\//, 'Homepage prerendered HTML must link to real /category/<slug> pages');
   assert.match(
     html,
     /<link rel="canonical" href="https:\/\/mediamintnews\.com\/"\s*\/>/,
@@ -29,6 +31,7 @@ test('dist/index.html is a clean React SPA entry with canonical URL and zero pla
   );
   assert.match(html, /property="og:site_name" content="MediaMintNews"/);
   assert.match(html, /property="og:locale" content="hi_IN"/);
+  assert.doesNotMatch(html, /youtube\.com\/@mediamintnews/, 'index.html must not emit unverified placeholder social URLs');
 });
 
 test('robots.txt allows public news and blocks private/admin routes and exposes both sitemaps', () => {
@@ -106,19 +109,31 @@ test('prerendered article HTML has unique OG, Twitter, canonical, visible semant
   assert.match(sample, /<article><h1>[\s\S]+<\/h1>/, 'Prerendered article HTML must include visible semantic <h1> inside #root');
 });
 
-test('all 9 essential Google AdSense trust & policy pages are prerendered with visible HTML and listed in sitemap.xml', () => {
+test('all 11 canonical trust & policy pages are prerendered with substantial crawlable HTML and zero duplicate policy URLs in sitemap.xml', () => {
   const requiredPages = [
     'about',
     'contact',
     'privacy-policy',
-    'terms',
+    'terms-and-conditions',
     'disclaimer',
     'editorial-policy',
     'fact-check-policy',
     'corrections-policy',
     'ownership-publisher',
+    'grievance',
+    'advertise',
   ];
   const sitemapXml = readDist('sitemap.xml');
+  assert.doesNotMatch(
+    sitemapXml,
+    /<loc>https:\/\/mediamintnews\.com\/terms<\/loc>/,
+    'Duplicate /terms URL must not appear in sitemap.xml (canonical is /terms-and-conditions)'
+  );
+  assert.doesNotMatch(
+    sitemapXml,
+    /<loc>https:\/\/mediamintnews\.com\/ownership<\/loc>/,
+    'Duplicate /ownership URL must not appear in sitemap.xml (canonical is /ownership-publisher)'
+  );
   for (const slug of requiredPages) {
     const filePath = path.join(DIST, `${slug}.html`);
     assert.ok(fs.existsSync(filePath), `Missing prerendered AdSense trust page: dist/${slug}.html`);
@@ -129,12 +144,18 @@ test('all 9 essential Google AdSense trust & policy pages are prerendered with v
       `Canonical tag mismatch on dist/${slug}.html`
     );
     assert.match(html, /<h1>[\s\S]+<\/h1>/, `Visible heading missing on dist/${slug}.html`);
+    assert.match(html, /<section><h2>[\s\S]+<\/h2><p>[\s\S]+<\/p><\/section>/, `Substantial crawlable policy sections missing on dist/${slug}.html`);
     assert.match(
       sitemapXml,
       new RegExp(`<loc>https://mediamintnews\\.com/${slug}</loc>`),
       `Missing ${slug} in sitemap.xml`
     );
   }
+  const firebaseCfg = JSON.parse(readText('firebase.json'));
+  const redirects = firebaseCfg.hosting.redirects || [];
+  assert.ok(redirects.some((r) => r.source === '/terms' && r.destination === '/terms-and-conditions' && r.type === 301));
+  assert.ok(redirects.some((r) => r.source === '/privacy' && r.destination === '/privacy-policy' && r.type === 301));
+  assert.ok(redirects.some((r) => r.source === '/ownership' && r.destination === '/ownership-publisher' && r.type === 301));
 });
 
 test('Hindi-to-English SEO slug utilities normalize, transliterate, deduplicate, and never produce ID-like slugs', async () => {
@@ -369,7 +390,7 @@ test('firestore.rules validates all 6 Part 1 editorial workflow statuses and edi
   }
 });
 
-test('RSS 2.0 /feed.xml, /ads.txt placeholder, and custom /404.html are generated cleanly in dist', () => {
+test('RSS 2.0 /feed.xml, placeholder-free /ads.txt, and custom /404.html are generated cleanly in dist', () => {
   const rss = readDist('feed.xml');
   assert.ok(rss.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.match(rss, /<rss version="2\.0"/);
@@ -378,7 +399,8 @@ test('RSS 2.0 /feed.xml, /ads.txt placeholder, and custom /404.html are generate
   assert.match(rss, /https:\/\/mediamintnews\.com\/news\//);
 
   const adsTxt = readDist('ads.txt');
-  assert.match(adsTxt, /# google\.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0/);
+  assert.doesNotMatch(adsTxt, /pub-XXXXXXXXXXXXXXXX/, 'ads.txt must not contain placeholder publisher IDs');
+  assert.match(adsTxt, /MediaMintNews ads\.txt/);
 
   const html404 = readDist('404.html');
   assert.match(html404, /name="robots" content="noindex, follow"/);
@@ -403,6 +425,49 @@ test('homepage removes bulky DailyUtilityHub widget while keeping standalone /ra
   assert.ok(headerSources.has('/feed.xml'));
   assert.ok(headerSources.has('/ads.txt'));
 });
+
+test('Contact Form persists genuinely to Firestore contactSubmissions with spam protection and Admin Panel Inbox', () => {
+  const trustPage = readText('src/components/TrustInfoPage.tsx');
+  const cmsService = readText('src/services/cmsService.ts');
+  const rules = readText('firestore.rules');
+  const adminPanel = readText('src/components/admin/AdminPanel.tsx');
+
+  assert.doesNotMatch(trustPage, /mmn_contact_messages_v1/, 'Fake localStorage-only contact form submission must be removed');
+  assert.match(trustPage, /submitContactMessage/, 'TrustInfoPage must submit contact messages to Firestore');
+  assert.match(trustPage, /companyWebsite/, 'Contact form must include hidden anti-spam honeypot field');
+  assert.match(cmsService, /CONTACT_COOLDOWN_MS/, 'Contact service must enforce client cooldown anti-spam protection');
+  assert.match(cmsService, /doc\(db,\s*'contactSubmissions',\s*id\)/, 'Contact service must persist to contactSubmissions collection');
+  assert.match(rules, /function isValidContactSubmission\(data\)/, 'firestore.rules must validate ContactSubmission schema');
+  assert.match(rules, /match \/contactSubmissions\/\{submissionId\}[\s\S]*?allow list: if isAdmin\(\);/, 'contactSubmissions must be admin-only read/list');
+  assert.match(adminPanel, /contactSubmissions/, 'AdminPanel must display Contact Form Inbox');
+});
+
+test('Standalone Email/Password Admin Login and Password Linking are wired for independent /admin/login access', () => {
+  const firebaseTs = readText('src/firebase.ts');
+  const adminLogin = readText('src/components/admin/AdminLoginPage.tsx');
+  const adminPanel = readText('src/components/admin/AdminPanel.tsx');
+  const appTsx = readText('src/App.tsx');
+
+  assert.match(firebaseTs, /signInWithEmailAndPassword/);
+  assert.match(firebaseTs, /sendPasswordResetEmail/);
+  assert.match(firebaseTs, /linkWithCredential/);
+  assert.match(adminLogin, /onEmailPasswordLogin/);
+  assert.match(adminLogin, /onPasswordReset/);
+  assert.match(adminLogin, /FIREBASE_AUTH_SETTINGS_URL/);
+  assert.match(adminPanel, /linkOrUpdateAdminPassword/);
+  assert.match(appTsx, /handleEmailPasswordLogin/);
+});
+
+test('Editorial transparency: DPR/PIB disclosure, Policy links, and DPDP Act 2023 privacy disclosures are present', () => {
+  const articlePage = readText('src/components/ArticleDetailPage.tsx');
+  const trustPage = readText('src/components/TrustInfoPage.tsx');
+  assert.match(articlePage, /Official Press Release Disclosure/);
+  assert.match(articlePage, /\/fact-check-policy/);
+  assert.match(articlePage, /\/corrections-policy/);
+  assert.match(trustPage, /Digital Personal Data Protection Act, 2023/);
+  assert.match(trustPage, /Google Consent Mode v2/);
+});
+
 
 
 

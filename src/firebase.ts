@@ -1,13 +1,19 @@
 import { initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  EmailAuthProvider,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  linkWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   setPersistence,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updatePassword,
 } from 'firebase/auth';
 import {
   doc,
@@ -22,6 +28,9 @@ import type { User as FirebaseUser, UserCredential } from 'firebase/auth';
 import firebaseConfig from '../firebase-applet-config.json';
 
 export const SUPER_ADMIN_EMAIL = 'pranjalchandrakar222@gmail.com';
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIREBASE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+export const FIREBASE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
 export const FIRESTORE_QUOTA_UPGRADE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data?openUpgradeDialog=true`;
 export const FIRESTORE_PRICING_URL = 'https://firebase.google.com/pricing#cloud-firestore';
 
@@ -30,6 +39,13 @@ export function isAuthorizedAdmin(
 ): boolean {
   if (!user || !user.email || !user.emailVerified) return false;
   return user.email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+}
+
+export function hasPasswordProvider(
+  user: FirebaseUser | null | undefined
+): boolean {
+  if (!user) return false;
+  return (user.providerData || []).some((p) => p.providerId === 'password');
 }
 
 export const firebaseApp = initializeApp(firebaseConfig);
@@ -151,6 +167,57 @@ export function formatFirebaseErrorHindi(
     return {
       code,
       message: 'यह ईमेल किसी अन्य लॉगिन विधि से पंजीकृत है।',
+    };
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return {
+      code,
+      message:
+        'ईमेल या पासवर्ड गलत है, अथवा इस सुपर एडमिन खाते के लिए अभी पासवर्ड सेट नहीं किया गया है। आप नीचे "पासवर्ड रीसेट / सेट लिंक भेजें" का उपयोग कर सकते हैं।',
+    };
+  }
+  if (code === 'auth/invalid-email') {
+    return {
+      code,
+      message: 'कृपया एक मान्य ईमेल पता दर्ज करें।',
+    };
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return {
+      code,
+      message:
+        'Firebase Console में Email/Password साइन-इन अभी सक्षम (Enable) नहीं है। कृपया Firebase Console → Authentication → Sign-in method में Email/Password को Enable करें।',
+    };
+  }
+  if (code === 'auth/weak-password') {
+    return {
+      code,
+      message: 'कृपया कम से कम 8 अक्षरों का मज़बूत पासवर्ड चुनें।',
+    };
+  }
+  if (code === 'auth/requires-recent-login') {
+    return {
+      code,
+      message:
+        'सुरक्षा कारणों से पासवर्ड बदलने/जोड़ने से पहले कृपया एक बार लॉगआउट करके पुनः लॉगिन करें।',
+    };
+  }
+  if (code === 'auth/too-many-requests') {
+    return {
+      code,
+      message:
+        'बहुत अधिक लॉगिन प्रयास हुए हैं। सुरक्षा हेतु कृपया कुछ मिनट बाद पुनः प्रयास करें।',
+    };
+  }
+  if (code === 'auth/provider-already-linked' || code === 'auth/credential-already-in-use') {
+    return {
+      code,
+      message:
+        'इस खाते में ईमेल-पासवर्ड लॉगिन पहले से जुड़ा हुआ है। आप नीचे पासवर्ड अपडेट कर सकते हैं।',
     };
   }
 
@@ -288,6 +355,98 @@ export async function consumeGoogleRedirectResult(): Promise<UserCredential | nu
   } catch (err) {
     console.warn('Google redirect result warning:', err);
     return null;
+  }
+}
+
+export async function signInAdminWithEmailPassword(
+  email: string,
+  password: string
+): Promise<UserCredential> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('कृपया एक मान्य अधिकृत ईमेल पता दर्ज करें।');
+  }
+  if (!password || password.length < 6) {
+    throw new Error('कृपया अपना मान्य पासवर्ड दर्ज करें (कम से कम 6 अक्षर)।');
+  }
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+    return await signInWithEmailAndPassword(auth, cleanEmail, password);
+  } catch (err) {
+    const formatted = formatFirebaseErrorHindi(
+      err,
+      'ईमेल व पासवर्ड से लॉगिन पूरा नहीं हो सका। कृपया विवरण जांचें।'
+    );
+    const wrapped = new Error(formatted.message) as Error & { code?: string };
+    if (formatted.code) wrapped.code = formatted.code;
+    throw wrapped;
+  }
+}
+
+export async function sendAdminPasswordReset(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('पासवर्ड रीसेट लिंक भेजने के लिए कृपया अपना अधिकृत ईमेल दर्ज करें।');
+  }
+  if (cleanEmail !== SUPER_ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('पासवर्ड रीसेट केवल अधिकृत सुपर एडमिन ईमेल खाते के लिए उपलब्ध है।');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err) {
+    const formatted = formatFirebaseErrorHindi(
+      err,
+      'पासवर्ड रीसेट ईमेल नहीं भेजा जा सका। कृपया पुनः प्रयास करें।'
+    );
+    const wrapped = new Error(formatted.message) as Error & { code?: string };
+    if (formatted.code) wrapped.code = formatted.code;
+    throw wrapped;
+  }
+}
+
+export async function sendAdminVerificationEmail(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('ईमेल सत्यापन भेजने के लिए पहले लॉगिन करें।');
+  }
+  try {
+    await sendEmailVerification(auth.currentUser);
+  } catch (err) {
+    const formatted = formatFirebaseErrorHindi(
+      err,
+      'सत्यापन ईमेल नहीं भेजा जा सका। कृपया कुछ देर बाद प्रयास करें।'
+    );
+    const wrapped = new Error(formatted.message) as Error & { code?: string };
+    if (formatted.code) wrapped.code = formatted.code;
+    throw wrapped;
+  }
+}
+
+export async function linkOrUpdateAdminPassword(
+  newPassword: string
+): Promise<'linked' | 'updated'> {
+  const user = auth.currentUser;
+  if (!user || !isAuthorizedAdmin(user) || !user.email) {
+    throw new Error('केवल सत्यापित सुपर एडमिन खाता ही पासवर्ड सेट या अपडेट कर सकता है।');
+  }
+  if (newPassword.length < 8) {
+    throw new Error('सुरक्षा के लिए पासवर्ड कम से कम 8 अक्षरों का होना चाहिए।');
+  }
+  try {
+    if (hasPasswordProvider(user)) {
+      await updatePassword(user, newPassword);
+      return 'updated';
+    }
+    const credential = EmailAuthProvider.credential(user.email, newPassword);
+    await linkWithCredential(user, credential);
+    return 'linked';
+  } catch (err) {
+    const formatted = formatFirebaseErrorHindi(
+      err,
+      'पासवर्ड सेट नहीं हो सका। कृपया पुनः प्रयास करें।'
+    );
+    const wrapped = new Error(formatted.message) as Error & { code?: string };
+    if (formatted.code) wrapped.code = formatted.code;
+    throw wrapped;
   }
 }
 

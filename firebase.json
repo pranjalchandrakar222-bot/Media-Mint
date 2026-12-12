@@ -15,6 +15,16 @@
         "type": 301
       },
       {
+        "source": "/terms",
+        "destination": "/terms-and-conditions",
+        "type": 301
+      },
+      {
+        "source": "/ownership",
+        "destination": "/ownership-publisher",
+        "type": 301
+      },
+      {
         "source": "/category/rajniti",
         "destination": "/category/rajneeti",
         "type": 301

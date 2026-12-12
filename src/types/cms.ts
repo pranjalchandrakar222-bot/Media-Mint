@@ -178,6 +178,18 @@ export interface NewsletterSubscriber {
   updatedAt?: string;
 }
 
+export interface ContactSubmission {
+  id: string;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  status: 'new' | 'read' | 'resolved' | 'spam';
+  sourcePage?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface BreakingAlert {
   id: string;
   headline: string;

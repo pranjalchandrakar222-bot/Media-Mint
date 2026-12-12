@@ -10,7 +10,6 @@ export const PUBLIC_TRUST_SLUGS = [
   'contact',
   'privacy-policy',
   'terms-and-conditions',
-  'terms',
   'disclaimer',
   'editorial-policy',
   'fact-check-policy',
@@ -25,7 +24,6 @@ const CORE_LEGAL_PRIORITY_SLUGS = new Set([
   'contact',
   'privacy-policy',
   'terms-and-conditions',
-  'terms',
   'disclaimer',
   'editorial-policy',
 ]);
@@ -70,6 +68,21 @@ function escapeXml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+export function validateXmlDocument(xml, expectedRootTag, label) {
+  if (typeof xml !== 'string' || !xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')) {
+    throw new Error(`[generate-sitemap] Invalid XML declaration in ${label}`);
+  }
+  const openRe = new RegExp(`<${expectedRootTag}\\b[^>]*>`);
+  const closeRe = new RegExp(`</${expectedRootTag}>\\s*$`);
+  if (!openRe.test(xml) || !closeRe.test(xml)) {
+    throw new Error(`[generate-sitemap] Missing balanced <${expectedRootTag}> root element in ${label}`);
+  }
+  if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(xml)) {
+    throw new Error(`[generate-sitemap] Unescaped ampersand found in ${label}`);
+  }
+  return true;
 }
 
 export function toIstIsoDate(value, fallbackMs = Date.now()) {
@@ -699,6 +712,11 @@ export async function generateSitemap({
         }
         publishedArticles = Array.from(byId.values());
         sourceLabel = snapshot.length > 0 ? 'snapshot+catalog-fallback' : 'offline-catalog-fallback';
+        console.warn(
+          `[generate-sitemap] WARNING: Live Firestore unreachable (status=${fsArtRes.status || 'network-error'}${
+            fsArtRes.quotaExceeded ? ', Spark quota exceeded' : ''
+          }). Using ${sourceLabel} (${publishedArticles.length} articles). Re-run build when Firestore is reachable to sync newly published articles.`
+        );
       }
     }
 
@@ -862,6 +880,13 @@ export async function generateSitemap({
 
   const newsSitemap = buildNewsSitemapXml(sortedArticles, nowMs);
   const rssFeed = buildRssFeedXml(sortedArticles, nowMs);
+
+  validateXmlDocument(xml, childSitemaps.length > 0 ? 'sitemapindex' : 'urlset', 'sitemap.xml');
+  for (const child of childSitemaps) {
+    validateXmlDocument(child.xml, 'urlset', child.fileName);
+  }
+  validateXmlDocument(newsSitemap.xml, 'urlset', 'news-sitemap.xml');
+  validateXmlDocument(rssFeed.xml, 'rss', 'feed.xml');
 
   const writeTargets = [path.join(rootDir, 'public'), distDir].filter(
     (dir) => dir && fs.existsSync(dir)

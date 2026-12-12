@@ -741,6 +741,15 @@ export function ArticleDetailPage({
               </div>
             )}
 
+            {(article.contentType === 'dpr' || article.category === 'dpr-news') && (
+              <div className="p-3 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-[12.5px] text-indigo-950 dark:text-indigo-200 leading-relaxed">
+                <strong className="font-extrabold">
+                  आधिकारिक जनसंपर्क विज्ञप्ति सूचना (Official Press Release Disclosure):
+                </strong>{' '}
+                यह समाचार छत्तीसगढ़ जनसंपर्क विभाग (DPR) / प्रेस इन्फॉर्मेशन ब्यूरो (PIB) की आधिकारिक विज्ञप्ति और सार्वजनिक अभिलेखों पर आधारित है, जिसे MediaMintNews संपादकीय डेस्क द्वारा जनहित संदर्भ के साथ प्रस्तुत किया गया है।
+              </div>
+            )}
+
             {(article.sourceUrl ||
               (article.references && article.references.length > 0)) && (
               <div className="text-[12.5px] text-slate-600 dark:text-slate-400 space-y-1">
@@ -871,7 +880,29 @@ export function ArticleDetailPage({
                     }
                     className="text-slate-600 dark:text-slate-300 hover:text-[#D90429] hover:underline"
                   >
-                    हमारी संपादकीय एवं तथ्य-जांच नीति
+                    संपादकीय नीति
+                  </a>
+                  <a
+                    href="/fact-check-policy"
+                    onClick={(e) =>
+                      onOpenInfoPage
+                        ? handleSpaLinkClick(e, () => onOpenInfoPage('fact-check'))
+                        : undefined
+                    }
+                    className="text-slate-600 dark:text-slate-300 hover:text-[#D90429] hover:underline"
+                  >
+                    फैक्ट-चेक नीति
+                  </a>
+                  <a
+                    href="/corrections-policy"
+                    onClick={(e) =>
+                      onOpenInfoPage
+                        ? handleSpaLinkClick(e, () => onOpenInfoPage('corrections'))
+                        : undefined
+                    }
+                    className="text-slate-600 dark:text-slate-300 hover:text-[#D90429] hover:underline"
+                  >
+                    सुधार नीति
                   </a>
                 </div>
               </div>

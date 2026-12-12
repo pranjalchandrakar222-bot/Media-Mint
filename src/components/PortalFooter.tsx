@@ -40,11 +40,11 @@ const POLICY_LINKS: Array<{
   { page: 'advertise', href: '/advertise', label: 'विज्ञापन दें (Advertise With Us)' },
   { page: 'privacy', href: '/privacy-policy', label: 'गोपनीयता नीति (Privacy Policy)' },
   { page: 'disclaimer', href: '/disclaimer', label: 'अस्वीकरण (Disclaimer)' },
-  { page: 'terms', href: '/terms', label: 'नियम एवं शर्तें (Terms & Conditions)' },
+  { page: 'terms', href: '/terms-and-conditions', label: 'नियम एवं शर्तें (Terms & Conditions)' },
   { page: 'editorial', href: '/editorial-policy', label: 'संपादकीय नीति (Editorial Policy)' },
   { page: 'fact-check', href: '/fact-check-policy', label: 'फैक्ट-चेक नीति (Fact-Check Policy)' },
   { page: 'corrections', href: '/corrections-policy', label: 'सुधार नीति (Corrections Policy)' },
-  { page: 'ownership', href: '/ownership', label: 'स्वामित्व एवं प्रकाशक (Ownership)' },
+  { page: 'ownership', href: '/ownership-publisher', label: 'स्वामित्व एवं प्रकाशक (Ownership)' },
 ];
 
 export function PortalFooter({
@@ -81,25 +81,31 @@ export function PortalFooter({
           <p className="text-[13px] text-slate-300/90 leading-relaxed mt-3">
             MediaMintNews महासमुंद, छत्तीसगढ़ से संचालित स्वतंत्र और निष्पक्ष हिंदी डिजिटल समाचार पोर्टल है, जो राज्य के सभी 33 जिलों, देश और दुनिया की प्रमाणिक खबरें प्रस्तुत करता है।
           </p>
-          <div className="flex items-center gap-2 mt-3.5">
-            {[
+          {(() => {
+            const verifiedSocials = [
               { label: 'YT', title: 'YouTube', href: SITE_CONFIG.socialLinks.youtube },
               { label: 'IG', title: 'Instagram', href: SITE_CONFIG.socialLinks.instagram },
               { label: 'FB', title: 'Facebook', href: SITE_CONFIG.socialLinks.facebook },
               { label: '𝕏', title: 'X (Twitter)', href: SITE_CONFIG.socialLinks.x },
-            ].map((soc) => (
-              <a
-                key={soc.title}
-                href={soc.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={soc.title}
-                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-[#D90429] text-white text-[12px] font-bold flex items-center justify-center transition-colors"
-              >
-                {soc.label}
-              </a>
-            ))}
-          </div>
+            ].filter((soc) => /^https:\/\//i.test(soc.href));
+            if (verifiedSocials.length === 0) return null;
+            return (
+              <div className="flex items-center gap-2 mt-3.5">
+                {verifiedSocials.map((soc) => (
+                  <a
+                    key={soc.title}
+                    href={soc.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={soc.title}
+                    className="w-10 h-10 rounded-lg bg-white/10 hover:bg-[#D90429] text-white text-[12px] font-bold flex items-center justify-center transition-colors"
+                  >
+                    {soc.label}
+                  </a>
+                ))}
+              </div>
+            );
+          })()}
           <div className="mt-3.5">
             <PWAInstallButton variant="footer" />
           </div>
@@ -281,7 +287,7 @@ export function PortalFooter({
               Disclaimer
             </a>
             <a
-              href="/terms"
+              href="/terms-and-conditions"
               onClick={(e) => handleSpaLinkClick(e, () => onOpenInfoPage('terms'))}
               className="hover:text-white transition-colors"
             >

@@ -6,6 +6,9 @@ import {
   consumeGoogleRedirectResult,
   isAuthorizedAdmin,
   logoutUser,
+  sendAdminPasswordReset,
+  sendAdminVerificationEmail,
+  signInAdminWithEmailPassword,
   signInWithGoogle,
   signInWithGoogleRedirect,
 } from './firebase';
@@ -874,8 +877,12 @@ export default function App() {
       const label = INFO_META_TITLES[route.infoPage] || brand;
       const path = INFO_PATH_BY_TYPE[route.infoPage] || '/about';
       const title = `${label} | ${brand}`;
-      if (window.location.pathname === '/privacy') {
-        window.history.replaceState({}, '', '/privacy-policy');
+      if (
+        window.location.pathname === '/privacy' ||
+        window.location.pathname === '/terms' ||
+        window.location.pathname === '/ownership'
+      ) {
+        window.history.replaceState({}, '', path);
       }
       applyRouteSeo({
         title,
@@ -938,6 +945,28 @@ export default function App() {
 
   const handleGoogleRedirectLogin = async () => {
     await signInWithGoogleRedirect();
+  };
+
+  const handleEmailPasswordLogin = async (email: string, password: string) => {
+    const cred = await signInAdminWithEmailPassword(email, password);
+    setCurrentUser(cred.user);
+    setIsAdmin(isAuthorizedAdmin(cred.user));
+  };
+
+  const handlePasswordReset = async (email: string) => {
+    await sendAdminPasswordReset(email);
+  };
+
+  const handleResendVerification = async () => {
+    await sendAdminVerificationEmail();
+  };
+
+  const handleRefreshAuth = async () => {
+    if (!auth.currentUser) return;
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    setCurrentUser(auth.currentUser);
+    setIsAdmin(isAuthorizedAdmin(auth.currentUser));
   };
 
   const handleLogout = async () => {
@@ -1225,6 +1254,10 @@ export default function App() {
           currentUser={currentUser}
           isAdmin={isAdmin}
           authLoading={authLoading}
+          onEmailPasswordLogin={handleEmailPasswordLogin}
+          onPasswordReset={handlePasswordReset}
+          onResendVerification={handleResendVerification}
+          onRefreshAuth={handleRefreshAuth}
           onGoogleLogin={handleGoogleLogin}
           onGoogleRedirectLogin={handleGoogleRedirectLogin}
           onLogout={handleLogout}
@@ -1244,6 +1277,10 @@ export default function App() {
             currentUser={currentUser}
             isAdmin={isAdmin}
             authLoading={authLoading}
+            onEmailPasswordLogin={handleEmailPasswordLogin}
+            onPasswordReset={handlePasswordReset}
+            onResendVerification={handleResendVerification}
+            onRefreshAuth={handleRefreshAuth}
             onGoogleLogin={handleGoogleLogin}
             onGoogleRedirectLogin={handleGoogleRedirectLogin}
             onLogout={handleLogout}

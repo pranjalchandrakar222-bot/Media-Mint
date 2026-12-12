@@ -1,11 +1,12 @@
 import type { MouseEvent } from 'react';
 
+const envVars = (import.meta.env || {}) as Record<string, string | undefined>;
+
 /**
  * Central site configuration for MediaMintNews (https://mediamintnews.com/).
  *
- * Replace the clearly marked TODO values below with your verified contact
- * details and official social profile URLs before applying for Google AdSense
- * and Google News Publisher Center.
+ * Verified editorial details live in Firestore `settings/global` (editable in Admin Settings).
+ * Social profile links are only emitted when explicitly configured via `VITE_SOCIAL_*` env vars.
  */
 export const SITE_CONFIG = {
   siteName: 'MediaMintNews',
@@ -18,20 +19,18 @@ export const SITE_CONFIG = {
   defaultDescriptionHi:
     'छत्तीसगढ़, देश और दुनिया की ताज़ा खबरें। राजनीति, खेल, व्यापार, शिक्षा और मनोरंजन के विश्वसनीय समाचार MediaMintNews पर पढ़ें।',
 
-  // TODO: Replace with your verified real editorial & business contact details
-  contactEmail: 'contact@mediamintnews.com', // TODO: Confirm inbox is actively monitored
-  editorialEmail: 'editor@mediamintnews.com', // TODO: Confirm editorial/corrections inbox
-  grievanceEmail: 'contact@mediamintnews.com', // TODO: Confirm IT Rules 2021 grievance inbox
-  contactPhone: '', // TODO: Add verified office phone number (e.g. '+91-XXXXXXXXXX')
-  officeAddress: 'महासमुंद, छत्तीसगढ़, भारत (Mahasamund, Chhattisgarh, India)', // TODO: Add full street / pin-code office address
-  editorInChief: 'प्रांजल चंद्राकर', // TODO: Confirm Editor-in-Chief display name
+  contactEmail: 'contact@mediamintnews.com',
+  editorialEmail: 'editor@mediamintnews.com',
+  grievanceEmail: 'contact@mediamintnews.com',
+  contactPhone: '',
+  officeAddress: 'महासमुंद, छत्तीसगढ़, भारत (Mahasamund, Chhattisgarh, India)',
+  editorInChief: 'प्रांजल चंद्राकर',
 
-  // TODO: Replace with your real, verified social media profile URLs for Organization JSON-LD `sameAs`
   socialLinks: {
-    youtube: 'https://www.youtube.com/@mediamintnews', // TODO: Replace with official YouTube handle URL
-    instagram: 'https://www.instagram.com/mediamintnews', // TODO: Replace with official Instagram URL
-    facebook: 'https://www.facebook.com/mediamintnews', // TODO: Replace with official Facebook page URL
-    x: 'https://x.com/mediamintnews', // TODO: Replace with official X (Twitter) profile URL
+    youtube: (envVars.VITE_SOCIAL_YOUTUBE || '').trim(),
+    instagram: (envVars.VITE_SOCIAL_INSTAGRAM || '').trim(),
+    facebook: (envVars.VITE_SOCIAL_FACEBOOK || '').trim(),
+    x: (envVars.VITE_SOCIAL_X || '').trim(),
   },
 } as const;
 

@@ -49,6 +49,7 @@ import {
   removeBreakingAlert,
   removeCategory,
   removeComment,
+  removeContactSubmission,
   removeMediaItem,
   removeNewsletterSubscriber,
   removeReporter,
@@ -61,6 +62,7 @@ import {
   saveSiteSettings,
   seedCatalogToFirestore,
   updateCitizenSubmission,
+  updateContactSubmissionStatus,
 } from '../../services/cmsService';
 import { fetchRealAnalyticsSummary } from '../../services/viewTrackingService';
 import type {
@@ -76,6 +78,7 @@ import type {
   BreakingAlert,
   Category,
   CitizenSubmission,
+  ContactSubmission,
   MediaItem,
   NewsletterSubscriber,
   RealAnalyticsSummary,
@@ -100,8 +103,12 @@ import {
   requestAiAssist,
 } from '../../services/aiAssistantService';
 import {
+  FIREBASE_AUTH_PROVIDERS_URL,
+  FIREBASE_AUTH_SETTINGS_URL,
   FIRESTORE_PRICING_URL,
   FIRESTORE_QUOTA_UPGRADE_URL,
+  hasPasswordProvider,
+  linkOrUpdateAdminPassword,
   SUPER_ADMIN_EMAIL,
 } from '../../firebase';
 import { MediaMintLogo } from '../MediaMintLogo';
@@ -181,9 +188,20 @@ export function AdminPanel({
   const [, setAdminRoles] = useState<AdminRoleRecord[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [submissions, setSubmissions] = useState<CitizenSubmission[]>([]);
+  const [contactSubmissions, setContactSubmissions] = useState<ContactSubmission[]>([]);
   const [newsletterSubscribers, setNewsletterSubscribers] = useState<
     NewsletterSubscriber[]
   >([]);
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [confirmAdminPassword, setConfirmAdminPassword] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [passwordLinked, setPasswordLinked] = useState<boolean>(() =>
+    hasPasswordProvider(currentUser)
+  );
   const [lastSavedArticle, setLastSavedArticle] = useState<Article | null>(
     null
   );
@@ -237,6 +255,7 @@ export function AdminPanel({
     setAdminRoles(res.admins);
     setLogs(res.logs);
     setSubmissions(res.submissions);
+    setContactSubmissions(res.contactSubmissions);
     setNewsletterSubscribers(res.newsletterSubscribers);
   };
 
@@ -487,7 +506,7 @@ export function AdminPanel({
       'about',
       'contact',
       'privacy-policy',
-      'terms',
+      'terms-and-conditions',
       'disclaimer',
       'editorial-policy',
       'fact-check-policy',
@@ -584,7 +603,15 @@ export function AdminPanel({
     { id: 'media', label: 'Media Library', icon: ImageIcon, badge: media.length },
     { id: 'homepage', label: 'Homepage Builder', icon: LayoutTemplate },
     { id: 'reporters', label: 'Reporters & Authors', icon: UserCheck },
-    { id: 'comments', label: 'Comments & Citizen', icon: MessageSquare, badge: comments.length + submissions.length },
+    {
+      id: 'comments',
+      label: 'Inbox & Comments',
+      icon: MessageSquare,
+      badge:
+        comments.length +
+        submissions.length +
+        contactSubmissions.filter((c) => c.status === 'new').length,
+    },
     { id: 'ads', label: 'Advertisements', icon: Megaphone },
     { id: 'analytics', label: 'Analytics & SEO', icon: BarChart3 },
     { id: 'ai', label: 'AI News Assistant', icon: Sparkles },
@@ -2181,13 +2208,143 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* 9. COMMENTS & CITIZEN SUBMISSIONS */}
+        {/* 9. CONTACT INBOX, CITIZEN SUBMISSIONS & COMMENTS */}
         {tab === 'comments' && (
           <div className="space-y-6 max-w-4xl">
+            {/* Real Firestore Contact Form Inbox */}
             <div>
-              <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-[22px] font-extrabold text-[#0D1B3E] dark:text-white">
+                  संपर्क फ़ॉर्म संदेश इनबॉक्स ({contactSubmissions.length})
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => void refreshAdminMeta()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-[12px] font-bold text-[#0D1B3E] dark:text-white hover:border-[#D90429]"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>रिफ्रेश करें</span>
+                </button>
+              </div>
+              <div className="mt-3 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700">
+                {contactSubmissions.length === 0 ? (
+                  <p className="p-5 text-[13.5px] text-slate-500">
+                    अभी संपर्क फ़ॉर्म से कोई नया संदेश प्राप्त नहीं हुआ है।
+                  </p>
+                ) : (
+                  contactSubmissions.map((msg) => (
+                    <div key={msg.id} className="p-4 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                          <span className="font-extrabold text-[#0D1B3E] dark:text-white">
+                            {msg.name}
+                          </span>
+                          <a
+                            href={`mailto:${msg.email}?subject=${encodeURIComponent(`Re: ${msg.subject}`)}`}
+                            className="font-mono text-[#D90429] hover:underline"
+                          >
+                            {msg.email}
+                          </a>
+                          <span className="text-slate-400">
+                            · {formatArticleDateShort(msg.createdAt)}
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded ${
+                            msg.status === 'new'
+                              ? 'bg-red-100 text-[#D90429] dark:bg-red-950/60 dark:text-red-300'
+                              : msg.status === 'resolved'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : msg.status === 'spam'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {msg.status}
+                        </span>
+                      </div>
+                      <p className="font-bold text-[14px] text-[#0D1B3E] dark:text-white">
+                        विषय: {msg.subject}
+                      </p>
+                      <p className="text-[13.5px] text-slate-600 dark:text-slate-300 whitespace-pre-line">
+                        {msg.message}
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {msg.status !== 'read' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const updated = await updateContactSubmissionStatus(msg, 'read');
+                              setContactSubmissions((prev) =>
+                                prev.map((item) => (item.id === msg.id ? updated : item))
+                              );
+                              flash('संदेश को पढ़ा गया (read) चिह्नित किया गया।');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#0D1B3E] dark:text-white text-[12px] font-bold hover:bg-slate-200 dark:hover:bg-slate-700"
+                          >
+                            पढ़ा गया (Read)
+                          </button>
+                        )}
+                        {msg.status !== 'resolved' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const updated = await updateContactSubmissionStatus(msg, 'resolved');
+                              setContactSubmissions((prev) =>
+                                prev.map((item) => (item.id === msg.id ? updated : item))
+                              );
+                              flash('संदेश का निस्तारण (resolved) चिह्नित किया गया।');
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-bold"
+                          >
+                            निस्तारित (Resolved)
+                          </button>
+                        )}
+                        <a
+                          href={`mailto:${msg.email}?subject=${encodeURIComponent(`Re: ${msg.subject}`)}`}
+                          className="px-3 py-1.5 rounded-lg bg-[#0D1B3E] text-white text-[12px] font-bold hover:bg-[#172B5E]"
+                        >
+                          ईमेल उत्तर दें
+                        </a>
+                        {msg.status !== 'spam' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const updated = await updateContactSubmissionStatus(msg, 'spam');
+                              setContactSubmissions((prev) =>
+                                prev.map((item) => (item.id === msg.id ? updated : item))
+                              );
+                              flash('संदेश को स्पैम चिह्नित किया गया।');
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-amber-300 text-amber-700 dark:text-amber-300 text-[12px] font-bold"
+                          >
+                            स्पैम
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await removeContactSubmission(msg.id);
+                            setContactSubmissions((prev) =>
+                              prev.filter((item) => item.id !== msg.id)
+                            );
+                            flash('संपर्क संदेश हटाया गया।');
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-red-200 text-[#D90429] text-[12px] font-bold hover:bg-red-50"
+                        >
+                          हटाएं
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div>
+              <h2 className="text-[20px] font-extrabold text-[#0D1B3E] dark:text-white">
                 नागरिक पत्रकारिता एवं त्रुटि सुधार रिपोर्ट ({submissions.length})
-              </h1>
+              </h2>
               <div className="mt-3 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700">
                 {submissions.length === 0 ? (
                   <p className="p-5 text-[13.5px] text-slate-500">
@@ -3016,6 +3173,157 @@ export function AdminPanel({
               <span className="text-[11px] font-mono text-slate-400">
                 {currentUser.uid}
               </span>
+            </div>
+
+            {/* Standalone Email & Password Admin Login Setup */}
+            <div className="bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[15.5px] font-extrabold text-[#0D1B3E] dark:text-white flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-[#D90429]" />
+                    <span>स्टैंडअलोन ईमेल व पासवर्ड लॉगिन सेटअप (Direct /admin/login Access)</span>
+                  </h2>
+                  <p className="text-[12.5px] text-slate-600 dark:text-slate-300 mt-1">
+                    इस सुविधा से आप किसी भी ब्राउज़र या नए टैब में सीधे{' '}
+                    <span className="font-mono font-bold">mediamintnews.com/admin/login</span> खोलकर ईमेल + पासवर्ड से लॉगिन कर सकते हैं (AI Studio के बिना भी)।
+                  </p>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11.5px] font-bold ${
+                    passwordLinked
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  }`}
+                >
+                  {passwordLinked ? 'पासवर्ड लिंक सक्रिय ✓' : 'पासवर्ड अभी सेट नहीं है'}
+                </span>
+              </div>
+
+              {passwordFeedback && (
+                <div
+                  role="status"
+                  className={`p-3 rounded-lg text-[12.5px] font-semibold border ${
+                    passwordFeedback.type === 'success'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                      : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-[#D90429] dark:text-red-300'
+                  }`}
+                >
+                  {passwordFeedback.text}
+                </div>
+              )}
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setPasswordFeedback(null);
+                  if (newAdminPassword.length < 8) {
+                    setPasswordFeedback({
+                      type: 'error',
+                      text: 'कृपया कम से कम 8 अक्षरों का मजबूत पासवर्ड दर्ज करें।',
+                    });
+                    return;
+                  }
+                  if (newAdminPassword !== confirmAdminPassword) {
+                    setPasswordFeedback({
+                      type: 'error',
+                      text: 'दोनों पासवर्ड मेल नहीं खा रहे हैं। कृपया पुनः जांचें।',
+                    });
+                    return;
+                  }
+                  setPasswordSaving(true);
+                  try {
+                    const mode = await linkOrUpdateAdminPassword(newAdminPassword);
+                    setPasswordLinked(true);
+                    setNewAdminPassword('');
+                    setConfirmAdminPassword('');
+                    setPasswordFeedback({
+                      type: 'success',
+                      text:
+                        mode === 'linked'
+                          ? `बधाई हो! ${currentUser.email || SUPER_ADMIN_EMAIL} के साथ पासवर्ड लॉगिन लिंक हो गया है। अब आप किसी भी ब्राउज़र में /admin/login से लॉगिन कर सकते हैं।`
+                          : 'एडमिन पासवर्ड सफलतापूर्वक अपडेट हो गया है।',
+                    });
+                    flash('स्टैंडअलोन एडमिन पासवर्ड सुरक्षित रूप से सहेजा गया।');
+                  } catch (err) {
+                    setPasswordFeedback({
+                      type: 'error',
+                      text:
+                        err instanceof Error
+                          ? err.message
+                          : 'पासवर्ड सेट करने में त्रुटि हुई। कृपया Firebase Console में Email/Password साइन-इन सक्षम करें।',
+                    });
+                  } finally {
+                    setPasswordSaving(false);
+                  }
+                }}
+                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+              >
+                <div>
+                  <label
+                    htmlFor="admin-new-password"
+                    className="block text-[12px] font-bold text-[#0D1B3E] dark:text-slate-200 mb-1"
+                  >
+                    नया एडमिन पासवर्ड (कम से कम 8 अक्षर)
+                  </label>
+                  <input
+                    id="admin-new-password"
+                    type="password"
+                    value={newAdminPassword}
+                    onChange={(e) => setNewAdminPassword(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="मजबूत पासवर्ड दर्ज करें"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0F172A] text-[13px] text-[#0D1B3E] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="admin-confirm-password"
+                    className="block text-[12px] font-bold text-[#0D1B3E] dark:text-slate-200 mb-1"
+                  >
+                    पासवर्ड की पुष्टि करें (Confirm Password)
+                  </label>
+                  <input
+                    id="admin-confirm-password"
+                    type="password"
+                    value={confirmAdminPassword}
+                    onChange={(e) => setConfirmAdminPassword(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="पासवर्ड दोबारा दर्ज करें"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0F172A] text-[13px] text-[#0D1B3E] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="submit"
+                    disabled={passwordSaving}
+                    className="px-4 py-2 rounded-lg bg-[#D90429] hover:bg-[#B80322] disabled:opacity-60 text-white text-[13px] font-bold transition-colors"
+                  >
+                    {passwordSaving
+                      ? 'सहेजा जा रहा है...'
+                      : passwordLinked
+                      ? 'एडमिन पासवर्ड बदलें (Update Password)'
+                      : 'एडमिन पासवर्ड सेट करें (Enable Password Login)'}
+                  </button>
+                  <a
+                    href={FIREBASE_AUTH_PROVIDERS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[12px] font-bold text-[#0D1B3E] dark:text-sky-300 hover:underline"
+                  >
+                    <span>Firebase Sign-in Providers</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <a
+                    href={FIREBASE_AUTH_SETTINGS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[12px] font-bold text-[#0D1B3E] dark:text-sky-300 hover:underline"
+                  >
+                    <span>Authorized Domains (mediamintnews.com)</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </form>
             </div>
 
             {/* Newsletter Subscribers Management */}

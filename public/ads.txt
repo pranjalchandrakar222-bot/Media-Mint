@@ -1,3 +1,3 @@
 # MediaMintNews ads.txt (https://mediamintnews.com/ads.txt)
-# Uncomment and replace pub-XXXXXXXXXXXXXXXX with your approved Google AdSense publisher ID ONLY after approval.
-# google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0
+# No third-party ad network publisher ID is active yet.
+# After official Google AdSense approval, add your verified Google AdSense ads.txt record here and redeploy.

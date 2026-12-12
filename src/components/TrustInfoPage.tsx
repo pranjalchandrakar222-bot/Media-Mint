@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { SITE_CONFIG, handleSpaLinkClick } from '../config/siteConfig';
+import { submitContactMessage } from '../services/cmsService';
 import type { SiteSettings } from '../types/cms';
 import type { InfoPageType } from './PortalFooter';
 
@@ -60,16 +61,20 @@ export function TrustInfoPage({
     settings.grievanceEmail?.trim() || SITE_CONFIG.grievanceEmail || contactEmail;
   const heading = PAGE_TITLES[page] || PAGE_TITLES.about;
 
-  // Interactive Contact Form state
+  // Real Firestore-backed Contact Form state
   const [contactName, setContactName] = useState('');
   const [contactUserEmail, setContactUserEmail] = useState('');
   const [contactSubject, setContactSubject] = useState('');
   const [contactMessage, setContactMessage] = useState('');
+  const [companyWebsite, setCompanyWebsite] = useState(''); // Hidden bot honeypot
+  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [toastSuccess, setToastSuccess] = useState<string | null>(null);
 
-  const handleContactSubmit = (e: React.FormEvent) => {
+  const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+
     const trimmedName = contactName.trim();
     const trimmedEmail = contactUserEmail.trim();
     const trimmedSubject = contactSubject.trim();
@@ -84,7 +89,7 @@ export function TrustInfoPage({
       return;
     }
     if (trimmedSubject.length < 3) {
-      setFormError('कृपया संदेश का विषय दर्ज करें।');
+      setFormError('कृपया संदेश का विषय दर्ज करें (कम से कम 3 अक्षर)।');
       return;
     }
     if (trimmedMsg.length < 10) {
@@ -93,35 +98,37 @@ export function TrustInfoPage({
     }
 
     setFormError(null);
+    setToastSuccess(null);
+    setSubmitting(true);
     try {
-      const existingRaw = localStorage.getItem('mmn_contact_messages_v1');
-      const existing = existingRaw ? JSON.parse(existingRaw) : [];
-      const next = [
-        {
-          id: `msg-${Date.now()}`,
-          name: trimmedName,
-          email: trimmedEmail,
-          subject: trimmedSubject,
-          message: trimmedMsg,
-          submittedAt: new Date().toISOString(),
-        },
-        ...(Array.isArray(existing) ? existing.slice(0, 19) : []),
-      ];
-      localStorage.setItem('mmn_contact_messages_v1', JSON.stringify(next));
-    } catch {
-      // Non-fatal storage fallback
-    }
+      const result = await submitContactMessage({
+        name: trimmedName,
+        email: trimmedEmail,
+        subject: trimmedSubject,
+        message: trimmedMsg,
+        honeypot: companyWebsite,
+        sourcePage: '/contact',
+      });
 
-    setContactName('');
-    setContactUserEmail('');
-    setContactSubject('');
-    setContactMessage('');
-    setToastSuccess(
-      `धन्यवाद, ${trimmedName}! आपका संदेश MediaMintNews संपादकीय डेस्क को सफलतापूर्वक प्राप्त हो गया है। हम 24–48 कार्य घंटों के भीतर ${trimmedEmail} पर उत्तर देंगे।`
-    );
-    window.setTimeout(() => {
-      setToastSuccess((prev) => (prev ? null : prev));
-    }, 9000);
+      setContactName('');
+      setContactUserEmail('');
+      setContactSubject('');
+      setContactMessage('');
+      setCompanyWebsite('');
+      setToastSuccess(
+        result.status === 'submitted'
+          ? `धन्यवाद, ${trimmedName}! आपका संदेश सुरक्षित रूप से हमारे संपादकीय इनबॉक्स (संदर्भ आईडी: ${result.id}) में दर्ज हो गया है। आवश्यक होने पर हमारी टीम ${trimmedEmail} पर संपर्क करेगी।`
+          : `धन्यवाद! आपका अनुरोध प्राप्त हो गया है।`
+      );
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : `संदेश भेजने में तकनीकी त्रुटि हुई। कृपया सीधे ${contactEmail} पर ईमेल करें।`
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -274,6 +281,19 @@ export function TrustInfoPage({
                 )}
 
                 <form onSubmit={handleContactSubmit} className="space-y-4" noValidate>
+                  {/* Hidden anti-spam honeypot field */}
+                  <div className="hidden" aria-hidden="true">
+                    <label htmlFor="mmn-company-website">Website</label>
+                    <input
+                      id="mmn-company-website"
+                      type="text"
+                      name="companyWebsite"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={companyWebsite}
+                      onChange={(e) => setCompanyWebsite(e.target.value)}
+                    />
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label
@@ -286,6 +306,9 @@ export function TrustInfoPage({
                         id="mmn-contact-name"
                         type="text"
                         required
+                        maxLength={100}
+                        autoComplete="name"
+                        aria-invalid={Boolean(formError && contactName.trim().length < 2)}
                         value={contactName}
                         onChange={(e) => setContactName(e.target.value)}
                         placeholder="अपना पूरा नाम लिखें"
@@ -303,6 +326,9 @@ export function TrustInfoPage({
                         id="mmn-contact-email"
                         type="email"
                         required
+                        maxLength={160}
+                        autoComplete="email"
+                        aria-invalid={Boolean(formError && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contactUserEmail.trim()))}
                         value={contactUserEmail}
                         onChange={(e) => setContactUserEmail(e.target.value)}
                         placeholder="you@example.com"
@@ -322,6 +348,8 @@ export function TrustInfoPage({
                       id="mmn-contact-subject"
                       type="text"
                       required
+                      maxLength={160}
+                      aria-invalid={Boolean(formError && contactSubject.trim().length < 3)}
                       value={contactSubject}
                       onChange={(e) => setContactSubject(e.target.value)}
                       placeholder="समाचार सुझाव / सुधार अनुरोध / विज्ञापन / सामान्य पूछताछ"
@@ -340,6 +368,8 @@ export function TrustInfoPage({
                       id="mmn-contact-message"
                       rows={4}
                       required
+                      maxLength={2500}
+                      aria-invalid={Boolean(formError && contactMessage.trim().length < 10)}
                       value={contactMessage}
                       onChange={(e) => setContactMessage(e.target.value)}
                       placeholder="अपना संदेश या समाचार विवरण यहाँ लिखें..."
@@ -350,10 +380,11 @@ export function TrustInfoPage({
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="submit"
-                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-lg bg-[#D90429] hover:bg-[#B80322] text-white text-[14px] font-bold transition-colors"
+                      disabled={submitting}
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-lg bg-[#D90429] hover:bg-[#B80322] disabled:opacity-60 text-white text-[14px] font-bold transition-colors"
                     >
                       <Send className="w-4 h-4" />
-                      <span>संदेश भेजें (Submit)</span>
+                      <span>{submitting ? 'संदेश भेजा जा रहा है...' : 'संदेश भेजें (Submit)'}</span>
                     </button>
                     <button
                       type="button"
@@ -405,41 +436,39 @@ export function TrustInfoPage({
           {page === 'privacy' && (
             <>
               <p>
-                <strong>{siteName}</strong> (https://mediamintnews.com/) अपने सभी पाठकों की गोपनीयता (Privacy) की सुरक्षा के लिए प्रतिबद्ध है। यह गोपनीयता नीति बताती है कि हमारी वेबसाइट पर किस प्रकार की जानकारी एकत्र की जाती है, उसका उपयोग कैसे होता है, और Google AdSense एवं तृतीय-पक्ष विज्ञापनदाताओं द्वारा कुकीज़ का उपयोग किस प्रकार किया जाता है।
+                <strong>{siteName}</strong> (https://mediamintnews.com/) अपने सभी पाठकों की गोपनीयता (Privacy) की सुरक्षा के लिए प्रतिबद्ध है। यह गोपनीयता नीति बताती है कि हमारी वेबसाइट पर कौन-सा डेटा एकत्र किया जाता है, Firebase Authentication और Cloud Firestore का उपयोग कैसे होता है, और Google Consent Mode v2 तथा संभावित भविष्य के Google AdSense विज्ञापनों के संबंध में आपके क्या अधिकार हैं।
               </p>
 
               <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
-                1. Google AdSense एवं DoubleClick DART कुकी नीति (Third-Party Ad Vendors)
+                1. हम कौन-सा डेटा एकत्र करते हैं (Firebase Authentication, Cloud Firestore &amp; Local Storage)
               </h2>
-              <p>
-                <strong>{siteName}</strong> पर विज्ञापन प्रदर्शित करने के लिए हम <strong>Google AdSense</strong> तथा अन्य प्रमाणित तृतीय-पक्ष विज्ञापन नेटवर्क (Third-Party Ad Vendors) का उपयोग कर सकते हैं:
-              </p>
               <ul className="list-disc pl-5 space-y-1.5">
                 <li>
-                  Google एक तृतीय-पक्ष विक्रेता के रूप में हमारी वेबसाइट पर विज्ञापन दिखाने के लिए कुकीज़ (Cookies) का उपयोग करता है।
+                  <strong>सामान्य समाचार पठन (बिना लॉगिन):</strong> वेबसाइट पर समाचार पढ़ने के लिए कोई खाता या लॉगिन अनिवार्य नहीं है। डार्क मोड, फ़ॉन्ट आकार, पसंदीदा जिला और स्थानीय बुकमार्क सहेजने के लिए केवल ब्राउज़र के <code>localStorage</code> का उपयोग होता है।
                 </li>
                 <li>
-                  Google की <strong>DoubleClick DART Cookie</strong> के उपयोग से Google और उसके साझेदार हमारी वेबसाइट और इंटरनेट की अन्य वेबसाइटों पर आपकी पिछली विज़िट के आधार पर प्रासंगिक विज्ञापन प्रदर्शित कर सकते हैं।
+                  <strong>संपर्क फ़ॉर्म, न्यूज़लेटर व नागरिक रिपोर्ट:</strong> जब आप संपर्क फ़ॉर्म, न्यूज़लेटर या नागरिक पत्रकारिता फ़ॉर्म स्वेच्छा से भरते हैं, तो आपका नाम, ईमेल और संदेश Google Firebase Cloud Firestore में सुरक्षित रूप से संग्रहीत किया जाता है ताकि संपादकीय टीम उत्तर दे सके।
                 </li>
                 <li>
-                  <em>
-                    Google, as a third-party vendor, uses cookies (including the DoubleClick DART cookie) to serve ads on MediaMintNews based on a user&apos;s prior visits to this website or other websites on the Internet.
-                  </em>
+                  <strong>स्वैच्छिक पाठक खाता (Firebase Auth):</strong> यदि आप बुकमार्क सिंक करने या टिप्पणी करने हेतु Google से साइन-इन करते हैं, तो Firebase Authentication के माध्यम से केवल आपका नाम, ईमेल और प्रोफ़ाइल फोटो सहेजी जाती है। हम कभी भी पाठक का डेटा तीसरे पक्ष को नहीं बेचते।
                 </li>
                 <li>
-                  तृतीय-पक्ष विज्ञापन सर्वर या विज्ञापन नेटवर्क JavaScript, कुकीज़ या वेब बीकन का उपयोग विज्ञापन प्रभावशीलता मापने के लिए कर सकते हैं। {siteName} का इन तृतीय-पक्ष कुकीज़ पर सीधा नियंत्रण नहीं होता।
+                  <strong>गैर-व्यक्तिगत पठन गणना:</strong> लेखों की लोकप्रियता समझने के लिए बिना IP पते और बिना व्यक्तिगत पहचान के एक रैंडम सेशन हैश से पठन गणना (page views) दर्ज की जाती है।
                 </li>
               </ul>
 
               <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
-                2. ऑप्ट-आउट और कुकी नियंत्रण (Opt-Out Instructions)
+                2. Google Consent Mode v2 एवं भविष्य के Google AdSense विज्ञापन
               </h2>
               <p>
-                पाठक किसी भी समय व्यक्तिगत विज्ञापनों (Personalized Advertising) से ऑप्ट-आउट कर सकते हैं:
+                हमारी वेबसाइट डिफ़ॉल्ट रूप से <strong>Google Consent Mode v2</strong> (<code>ad_storage</code>, <code>ad_user_data</code>, <code>ad_personalization</code>, <code>analytics_storage</code> = <code>denied</code>) का पालन करती है। जब तक आप स्पष्ट रूप से कुकी सहमति नहीं देते, व्यक्तिगत विज्ञापन या एनालिटिक्स कुकीज़ सक्रिय नहीं होतीं।
               </p>
               <ul className="list-disc pl-5 space-y-1.5">
                 <li>
-                  Google Ads Settings पर जाएँ:{' '}
+                  आधिकारिक Google AdSense स्वीकृति और प्रकाशक द्वारा सक्रिय किए जाने के बाद ही हमारी वेबसाइट पर Google AdSense या अन्य प्रमाणित विज्ञापन नेटवर्क के विज्ञापन प्रदर्शित किए जा सकते हैं। स्वीकृति से पूर्व कोई तृतीय-पक्ष AdSense स्क्रिप्ट लोड नहीं होती।
+                </li>
+                <li>
+                  जब विज्ञापन सक्रिय हों, तब Google और उसके साझेदार प्रासंगिक विज्ञापन दिखाने हेतु कुकीज़ (जिसमें DoubleClick DART Cookie शामिल है) का उपयोग कर सकते हैं। आप किसी भी समय{' '}
                   <a
                     href="https://adssettings.google.com"
                     target="_blank"
@@ -447,10 +476,8 @@ export function TrustInfoPage({
                     className="text-[#D90429] font-semibold hover:underline"
                   >
                     https://adssettings.google.com
-                  </a>
-                </li>
-                <li>
-                  तृतीय-पक्ष विक्रेताओं की कुकीज़ बंद करने के लिए जाएँ:{' '}
+                  </a>{' '}
+                  या{' '}
                   <a
                     href="https://www.aboutads.info/choices/"
                     target="_blank"
@@ -458,10 +485,8 @@ export function TrustInfoPage({
                     className="text-[#D90429] font-semibold hover:underline"
                   >
                     https://www.aboutads.info/choices/
-                  </a>
-                </li>
-                <li>
-                  आप अपने वेब ब्राउज़र की सेटिंग्स से भी कुकीज़ को अवरुद्ध या डिलीट कर सकते हैं।
+                  </a>{' '}
+                  पर जाकर व्यक्तिगत विज्ञापनों से ऑप्ट-आउट कर सकते हैं।
                 </li>
               </ul>
               {onOpenConsentSettings && (
@@ -478,31 +503,24 @@ export function TrustInfoPage({
               )}
 
               <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
-                3. पाठक डेटा सुरक्षा एवं लोकल स्टोरेज (User Data Protection)
+                3. डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 (India DPDP Act, 2023) के अंतर्गत आपके अधिकार
               </h2>
               <p>
-                वेबसाइट पर समाचार पढ़ने के लिए किसी प्रकार का पंजीकरण या लॉगिन आवश्यक नहीं है। डार्क मोड, फ़ॉन्ट आकार, पसंदीदा जिला और बुकमार्क सहेजने हेतु केवल आवश्यक ब्राउज़र लोकल स्टोरेज का उपयोग होता है। यदि आप संपर्क फ़ॉर्म, न्यूज़लेटर या पाठक टिप्पणी के माध्यम से स्वेच्छा से नाम या ईमेल साझा करते हैं, तो हम उस जानकारी को सुरक्षित रखते हैं और उसे कभी किसी अनधिकृत तीसरे पक्ष को नहीं बेचते या किराए पर नहीं देते।
+                भारत के Digital Personal Data Protection Act, 2023 (DPDP Act) के अनुरूप, आपको अपने साझा किए गए व्यक्तिगत डेटा (जैसे न्यूज़लेटर ईमेल, संपर्क फ़ॉर्म संदेश या पाठक प्रोफ़ाइल) की जानकारी प्राप्त करने, उसमें सुधार कराने, सहमति वापस लेने तथा उसे स्थायी रूप से हटवाने (Right to Erasure) का पूर्ण अधिकार है।
               </p>
 
               <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
-                4. लॉग फाइलें एवं एनालिटिक्स (Log Files &amp; Analytics)
+                4. डेटा सुरक्षा एवं हटाने का अनुरोध (Data Protection &amp; Deletion Contact)
               </h2>
               <p>
-                मानक डिजिटल प्रकाशकों की तरह, हम वेबसाइट की गति, पठनीयता और तकनीकी सुरक्षा सुधारने के लिए गैर-व्यक्तिगत एनालिटिक्स डेटा (जैसे ब्राउज़र प्रकार, रेफरिंग पृष्ठ और पठन अवधि) का विश्लेषण कर सकते हैं।
-              </p>
-
-              <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
-                5. गोपनीयता संबंधी संपर्क एवं डेटा हटाने का अनुरोध
-              </h2>
-              <p>
-                गोपनीयता नीति से संबंधित किसी भी प्रश्न या अपने डेटा को हटाने के अनुरोध के लिए कृपया{' '}
+                गोपनीयता नीति से संबंधित किसी भी प्रश्न, सहमति वापसी या अपने डेटा को हटाने के अनुरोध के लिए कृपया{' '}
                 <a
                   href={`mailto:${contactEmail}`}
                   className="text-[#D90429] font-semibold hover:underline"
                 >
                   {contactEmail}
                 </a>{' '}
-                पर संपर्क करें।
+                पर ईमेल करें। सत्यापित अनुरोधों पर 7 कार्य दिवसों के भीतर कार्रवाई की जाती है।
               </p>
             </>
           )}
@@ -604,10 +622,16 @@ export function TrustInfoPage({
                 {siteName} पर समाचार चयन और संपादकीय निर्णय पूरी तरह से विज्ञापनदाताओं और व्यावसायिक साझेदारों के प्रभाव से मुक्त रहते हैं। सभी विज्ञापन स्लॉट स्पष्ट रूप से <strong>“विज्ञापन · Advertisement”</strong> लेबल के साथ अलग दिखाए जाते हैं।
               </p>
               <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
-                3. लेखक पहचान, स्रोत पारदर्शिता एवं सुधार नीति
+                3. सरकारी जनसंपर्क विज्ञप्ति (DPR / PIB) बनाम स्वतंत्र रिपोर्टिंग एवं AI नीति
               </h2>
               <p>
-                प्रत्येक समाचार में स्पष्ट लेखक बाईलाइन, प्रकाशन व अद्यतन समय (IST) तथा फोटो क्रेडिट दर्ज किया जाता है। यदि किसी समाचार में कोई तथ्यात्मक त्रुटि पाई जाती है, तो संपादकीय डेस्क उसे पारदर्शी रूप से संशोधित कर अपडेट समय अंकित करती है।
+                छत्तीसगढ़ जनसंपर्क विभाग (DPR Chhattisgarh) और प्रेस इन्फॉर्मेशन ब्यूरो (PIB) से प्राप्त आधिकारिक शासन एवं विकास अपडेट को स्पष्ट रूप से <strong>“शासन एवं विकास अपडेट (Official Press Release Input)”</strong> बैज व स्रोत उल्लेख के साथ चिह्नित किया जाता है ताकि पाठक आधिकारिक विज्ञप्ति और स्वतंत्र ग्राउंड रिपोर्टिंग में स्पष्ट अंतर कर सकें। यदि किसी ड्राफ्ट की संरचना या व्याकरण जांच में AI सहायक उपकरण का उपयोग किया जाता है, तो प्रकाशन से पूर्व मानव संपादक द्वारा प्रत्येक तथ्य, आंकड़े और संदर्भ का अनिवार्य सत्यापन किया जाता है।
+              </p>
+              <h2 className="text-[18px] font-extrabold text-[#0D1B3E] dark:text-white">
+                4. लेखक पहचान, स्रोत पारदर्शिता एवं सुधार नीति
+              </h2>
+              <p>
+                प्रत्येक समाचार में स्पष्ट लेखक बाईलाइन, प्रकाशन व अद्यतन समय (IST) तथा फोटो क्रेडिट दर्ज किया जाता है। यदि किसी समाचार में कोई तथ्यात्मक त्रुटि पाई जाती है, तो संपादकीय डेस्क उसे पारदर्शी रूप से संशोधित कर अपडेट समय व सुधार नोट अंकित करती है।
               </p>
             </>
           )}

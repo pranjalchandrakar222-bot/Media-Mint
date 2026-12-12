@@ -51,6 +51,7 @@ import type {
   BullionRates,
   Category,
   CitizenSubmission,
+  ContactSubmission,
   FirestoreStorageEstimate,
   LiveCricketCard,
   MediaItem,
@@ -1339,19 +1340,148 @@ export async function removeNewsletterSubscriber(id: string): Promise<void> {
   }
 }
 
+const CONTACT_COOLDOWN_KEY = 'mmn_contact_last_submit_ts';
+const CONTACT_COOLDOWN_MS = 60_000;
+
+function sanitizeContactField(value: string, maxLen: number): string {
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+export async function submitContactMessage(input: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  honeypot?: string;
+  sourcePage?: string;
+}): Promise<{ id: string; status: 'submitted' | 'ignored' }> {
+  // Silent bot honeypot check: bots that fill hidden field do not pollute Firestore
+  if (input.honeypot && input.honeypot.trim().length > 0) {
+    return { id: 'ignored', status: 'ignored' };
+  }
+
+  // Client-side spam cooldown (60 seconds between submissions)
+  try {
+    const lastTs = Number(localStorage.getItem(CONTACT_COOLDOWN_KEY) || '0');
+    const elapsed = Date.now() - lastTs;
+    if (lastTs > 0 && elapsed < CONTACT_COOLDOWN_MS) {
+      const waitSec = Math.max(1, Math.ceil((CONTACT_COOLDOWN_MS - elapsed) / 1000));
+      throw new Error(
+        `स्पैम सुरक्षा: कृपया अगला संदेश भेजने से पहले ${waitSec} सेकंड प्रतीक्षा करें।`
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('स्पैम सुरक्षा:')) {
+      throw err;
+    }
+  }
+
+  const name = sanitizeContactField(input.name, 100);
+  const email = sanitizeContactField(input.email, 160).toLowerCase();
+  const subject = sanitizeContactField(input.subject, 160);
+  const message = sanitizeContactField(input.message, 2500);
+  const sourcePage = sanitizeContactField(input.sourcePage || '/contact', 64) || '/contact';
+
+  if (name.length < 2) {
+    throw new Error('कृपया अपना पूरा नाम दर्ज करें (कम से कम 2 अक्षर)।');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    throw new Error('कृपया एक मान्य ईमेल पता दर्ज करें (उदाहरण: name@example.com)।');
+  }
+  if (subject.length < 3) {
+    throw new Error('कृपया संदेश का विषय दर्ज करें (कम से कम 3 अक्षर)।');
+  }
+  if (message.length < 10) {
+    throw new Error('कृपया अपना संदेश विस्तार से लिखें (कम से कम 10 अक्षर)।');
+  }
+
+  const id = makeSafeId('msg');
+  const now = new Date().toISOString();
+  const payload: ContactSubmission = {
+    id,
+    name,
+    email,
+    subject,
+    message,
+    status: 'new',
+    sourcePage,
+    createdAt: now,
+  };
+
+  try {
+    await setDoc(
+      doc(db, 'contactSubmissions', id),
+      stripUndefined(payload as unknown as Record<string, unknown>)
+    );
+    try {
+      localStorage.setItem(CONTACT_COOLDOWN_KEY, String(Date.now()));
+    } catch {
+      // Ignore storage error
+    }
+    return { id, status: 'submitted' };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'permission-denied') {
+      throw new Error(
+        'संदेश अभी डेटाबेस में सेव नहीं हो सका (Firestore नियम अनुमति अस्वीकृत)। कृपया सीधे ईमेल के माध्यम से संपर्क करें।'
+      );
+    }
+    if (code === 'unavailable' || code === 'deadline-exceeded') {
+      throw new Error(
+        'नेटवर्क या सर्वर अभी उपलब्ध नहीं है। कृपया इंटरनेट कनेक्शन जांचकर पुनः प्रयास करें या सीधे ईमेल भेजें।'
+      );
+    }
+    handleFirestoreError(err, OperationType.CREATE, `contactSubmissions/${id}`);
+  }
+}
+
+export async function updateContactSubmissionStatus(
+  submission: ContactSubmission,
+  status: ContactSubmission['status']
+): Promise<ContactSubmission> {
+  const updated: ContactSubmission = {
+    ...submission,
+    status,
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    await setDoc(
+      doc(db, 'contactSubmissions', submission.id),
+      stripUndefined(updated as unknown as Record<string, unknown>)
+    );
+    return updated;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `contactSubmissions/${submission.id}`);
+  }
+}
+
+export async function removeContactSubmission(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'contactSubmissions', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `contactSubmissions/${id}`);
+  }
+}
+
 export async function fetchAdminCollections(): Promise<{
   users: UserProfile[];
   admins: AdminRoleRecord[];
   logs: ActivityLog[];
   submissions: CitizenSubmission[];
   newsletterSubscribers: NewsletterSubscriber[];
+  contactSubmissions: ContactSubmission[];
 }> {
-  const [usersSnap, adminsSnap, logsSnap, subSnap, nlSnap] = await Promise.all([
+  const [usersSnap, adminsSnap, logsSnap, subSnap, nlSnap, contactSnap] = await Promise.all([
     getDocs(collection(db, 'users')).catch(() => null),
     getDocs(collection(db, 'admins')).catch(() => null),
     getDocs(collection(db, 'activityLogs')).catch(() => null),
     getDocs(collection(db, 'citizenSubmissions')).catch(() => null),
     getDocs(collection(db, 'newsletterSubscribers')).catch(() => null),
+    getDocs(collection(db, 'contactSubmissions')).catch(() => null),
   ]);
 
   const users = usersSnap ? usersSnap.docs.map((d) => d.data() as UserProfile) : [];
@@ -1372,8 +1502,13 @@ export async function fetchAdminCollections(): Promise<{
         .map((d) => d.data() as NewsletterSubscriber)
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     : [];
+  const contactSubmissions = contactSnap
+    ? contactSnap.docs
+        .map((d) => d.data() as ContactSubmission)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    : [];
 
-  return { users, admins, logs, submissions, newsletterSubscribers };
+  return { users, admins, logs, submissions, newsletterSubscribers, contactSubmissions };
 }
 
 /**
